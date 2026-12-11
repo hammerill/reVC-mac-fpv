@@ -1,16 +1,17 @@
-# GTA Vice City FPV (macOS)
+# GTA Vice City FPV (macOS and PC)
 
 <p><img src="revc-mac-fpv.gif" alt="reVC FPV" width=512></p>
 
-Fly an FPV drone through Vice City with your own radio, on a Mac. Press F7
+Fly an FPV drone through Vice City with your own radio, on a Mac or a PC. Press F7
 and Tommy launches a quad from the ground in front of him. It is simulated
 by [libfpv](https://github.com/hammerill/libfpv), which runs real Betaflight
 firmware, so rates, angle mode, air mode, arming and turtle mode behave as
 they do on a real quad.
 
 This is a plugin for **reVC**, the macOS (Apple Silicon) recompilation of
-GTA Vice City (`GTA Vice City.app`). It is self-contained: nothing else to
-install.
+GTA Vice City (`GTA Vice City.app`), where it is self-contained: nothing else
+to install. It also runs in the **PC version** (`gta-vc.exe` 1.0) as an ASI
+mod; see [The PC version](#the-pc-version). PC support is new.
 
 ## Features
 
@@ -85,10 +86,13 @@ both installers write a launcher that loads every installed plugin.
 
 Players: see [docs/INSTALL.md](docs/INSTALL.md), which is also the text of
 every release. Every push to main publishes one, built by
-`.github/workflows/release.yml` with the latest libfpv; run it by hand from
-the Actions tab to pick up a new libfpv.
-Before publishing it checks that libfpv exports every function the plugin
-loads (`tools/check_libfpv.cpp`).
+`.github/workflows/release.yml` with the latest libfpv: `libfpv-reVC.zip`
+for the Mac and `libfpv-VC.zip` for the PC, from the same libfpv commit. Run
+it by hand from the Actions tab to pick up a new libfpv.
+Before publishing it checks that libfpv exports every function the mod
+loads (`tools/check_libfpv.cpp` on the Mac, the DLL's export table on the PC).
+
+The Mac release:
 
 | File | What it is |
 |---|---|
@@ -130,12 +134,14 @@ game's install name (`cmake/glfw_stub.c`).
 
 The game is ad-hoc signed without the hardened runtime, so the launcher's
 `DYLD_INSERT_LIBRARIES` can load the plugin, and reVC exports its symbols,
-so game functions are found by name. Every struct offset is in `src/vc.cpp`
-and re-checked against the game's own instructions at startup.
+so game functions are found by name. Every struct offset is in
+`src/vc_offsets.h` and re-checked against the game's own instructions at
+startup (`src/mac/vc_mac.cpp`). The game logic in `src/` is shared with the
+PC version; `src/mac/` is the macOS layer.
 
 - **Detours.** A few function entries (`CGame::Process`, `CCamera::Process`,
   `RenderScene`, the HUD, the streaming queries) are redirected by arm64
-  detours (`src/hook.cpp`), installed from the plugin's constructor before
+  detours (`src/mac/hook.cpp`), installed from the plugin's constructor before
   the game starts any thread. Prologues with `adr`/`adrp` are relocated;
   any other PC-relative instruction makes the hook refuse and log.
 - **GLFW.** dyld interposing on the GLFW functions the game imports: keys
@@ -172,9 +178,68 @@ and re-checked against the game's own instructions at startup.
 
 `MODLOG.md` is the development journal.
 
+## The PC version
+
+The PC version of GTA Vice City, **1.0** (`gta-vc.exe`; other versions are
+refused, and the log says so), with an ASI loader and
+[Mod Loader](https://github.com/thelink2012/modloader). Its files go in
+`modloader\libfpv\`:
+
+| File | What it is |
+|---|---|
+| `libfpv-VC.asi` | The loader: hooks the game loop and the game window, and reloads the core when it changes |
+| `libfpv-VC.core.dll` | The mod itself |
+| `libfpv.dll` | libfpv, 32-bit Windows build |
+
+The mod draws with Direct3D 9, through the Direct3D 9 RenderWare driver
+that SkyGFX installs (`rwd3d9.dll` in
+the game folder). With the game's own Direct3D 8 renderer the drone flies,
+but there is no lens, OSD or F8 overlay (the log says so). The video feed's
+shaders need `d3dcompiler_47.dll`, which Windows 10 and 11 have; without it
+the FPV view falls back to a plain lens and OSD.
+
+The log is `modloader\libfpv\libfpv-VC.log`; settings go in libfpv's
+shared folder, as on the Mac.
+
+Building, from Linux or WSL with MinGW-w64 (`i686-w64-mingw32-g++-posix`):
+
+```sh
+# libfpv (from the libfpv checkout)
+cmake -S . -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-i686.cmake
+cmake --build build/win32 -j
+
+# this mod: builds and copies it into the game's modloader folder
+GAME="/mnt/d/Games/Grand Theft Auto - Vice City" ./deploy-win.sh
+```
+
+A running game reloads a new `libfpv-VC.core.dll` within a second.
+
+How it differs from the Mac:
+
+- **Addresses.** `gta-vc.exe` exports nothing: every function and global is
+  a fixed address of 1.0 (`src/win/vc_win.cpp`), found in its disassembly.
+  The struct offsets are re-checked against the instructions that use them;
+  a difference is logged (another mod may have patched one).
+- **Hooks** (`src/win/core.cpp`): mostly the game's own calls redirected,
+  each checked to call what it should and chained to another mod's hook when
+  one got there first; CPlayerPed's `ProcessControl` vtable slot; and
+  byte-checked detours where a function has many callers (`FindPlayerCoors`,
+  the centre-of-world queries, `CColStore::LoadCollision`,
+  `CPed::InflictDamage`).
+- **Input.** The keyboard reaches the game as window messages: the loader
+  subclasses the game's window, and the keys go to libfpv and the mod first
+  (and not to the game while the overlay types). The mouse comes through
+  DirectInput into `CPad`: while the overlay is open its movement moves the
+  overlay's cursor and the game sees none of it.
+- **Drawing.** `src/win/render.cpp` draws the video feed
+  (`docs/renderers/fpv_video_d3d9.h`) and the overlay before the frame's
+  `RwCameraEndUpdate`. The drone model is the same Im3D code as on the Mac.
+- **Audio.** A waveOut thread plays `fpv_audio_read`.
+
 ## Testing without hands
 
-In `Contents/Resources/libfpv/`: `autotest.txt` starts a scripted flight
+In `Contents/Resources/libfpv/` (on the PC: `modloader\libfpv\`, and
+screenshots are `.bmp`): `autotest.txt` starts a scripted flight
 (launch, arm, climb, forward, a screenshot per camera, land) once a game is
 loaded; `shot.txt` saves the next frame to `shots/<time>.ppm`; `keys.txt`
 presses keys (`down enter wait f7`...). Each file is deleted once used.

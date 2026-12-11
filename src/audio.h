@@ -3,7 +3,8 @@
 
 namespace audio {
 
-// Starts pulling fpv_audio_read on CoreAudio's thread. Stop it before the drone goes.
+// Starts pulling fpv_audio_read on a thread of its own (CoreAudio on macOS,
+// waveOut on Windows). Stop it before the drone goes.
 void start();
 void stop();
 

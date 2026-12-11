@@ -14,6 +14,17 @@ namespace {
 
 using vc::api;
 
+#if defined(_WIN32)
+// RenderWare 3's D3D8 RwIm3DVertex (36 bytes: position, normal, the colour as
+// a D3DCOLOR, u, v). rwd3d9.dll keeps the layout.
+struct Vertex {
+    float x, y, z;
+    float nx, ny, nz;
+    uint8_t b, g, r, a;
+    float u, v;
+};
+static_assert(sizeof(Vertex) == 36, "RwIm3DVertex layout");
+#else
 // rw::gl3::Im3DVertex (24 bytes: position, RGBA, u, v).
 struct Vertex {
     float x, y, z;
@@ -21,8 +32,10 @@ struct Vertex {
     float u, v;
 };
 static_assert(sizeof(Vertex) == 24, "Im3DVertex layout");
+#endif
 
-// librw's values, as the game passes them (checked in the disassembly).
+// RenderWare's values (librw kept them), as the game passes them (checked in
+// the disassembly).
 enum : int {
     kStateTextureRaster = 1, kStateZTest = 6, kStateZWrite = 8, kStateSrcBlend = 10, kStateDestBlend = 11,
     kStateVertexAlpha = 12, kStateFog = 14, kStateCull = 20,
@@ -66,8 +79,10 @@ void push(Vec3 p, uint32_t argb, float k) {
         float v = float((argb >> shift) & 0xff) * k * light;
         return uint8_t(v > 255 ? 255 : v);
     };
-    g_vertices.push_back({p.x, p.y, p.z, ch(16, g_light[0]), ch(8, g_light[1]), ch(0, g_light[2]),
-                          uint8_t(argb >> 24), 0, 0});
+    Vertex v{};
+    v.x = p.x, v.y = p.y, v.z = p.z;
+    v.r = ch(16, g_light[0]), v.g = ch(8, g_light[1]), v.b = ch(0, g_light[2]), v.a = uint8_t(argb >> 24);
+    g_vertices.push_back(v);
 }
 
 // A box around c with half-extent axes a, b, h (h = its up), lit from above.

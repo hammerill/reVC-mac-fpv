@@ -1,6 +1,12 @@
 #include "fpvapi.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+
+#include "win/video.h"
+#else
 #include <dlfcn.h>
+#endif
 
 #include <filesystem>
 #include <string>
@@ -43,9 +49,9 @@ std::string pick_data_dir() {
             if (entry.path().filename() == "shots") continue;  // the mod's screenshots stay
             fs::copy(entry.path(), fs::path(shared) / entry.path().filename(),
                      fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
-            if (ec) Log("cannot copy %s: %s", entry.path().c_str(), ec.message().c_str());
+            if (ec) Log("cannot copy %s: %s", entry.path().string().c_str(), ec.message().c_str());
         }
-        Log("moved settings from %s to %s (the old folder is kept)", old_dir.c_str(), shared);
+        Log("moved settings from %s to %s (the old folder is kept)", old_dir.string().c_str(), shared);
     }
     return shared;
 }
@@ -79,24 +85,37 @@ bool load() {
     if (g_failed) return false;
     g_failed = true;  // until proven otherwise; don't retry every key press
 
-    std::string path = paths::frameworks_dir() + "/libfpv.dylib";
+#if defined(_WIN32)
+    std::string path = paths::library_dir() + "\\libfpv.dll";
+    HMODULE lib = LoadLibraryA(path.c_str());
+    if (!lib) {
+        Log("cannot load %s (error %lu)", path.c_str(), GetLastError());
+        return false;
+    }
+    auto symbol = [lib](const char *name) { return reinterpret_cast<void *>(GetProcAddress(lib, name)); };
+    const char *lib_name = "libfpv.dll";
+#else
+    std::string path = paths::library_dir() + "/libfpv.dylib";
     void *lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         Log("cannot load %s: %s", path.c_str(), dlerror());
         return false;
     }
+    auto symbol = [lib](const char *name) { return dlsym(lib, name); };
+    const char *lib_name = "libfpv.dylib";
+#endif
     bool ok = true;
-#define FPV_FN(name)                                                     \
-    fpv.name = reinterpret_cast<decltype(fpv.name)>(dlsym(lib, #name)); \
-    if (!fpv.name) {                                                     \
-        Log("libfpv.dylib has no %s", #name);                            \
-        ok = false;                                                      \
+#define FPV_FN(name)                                                 \
+    fpv.name = reinterpret_cast<decltype(fpv.name)>(symbol(#name)); \
+    if (!fpv.name) {                                                 \
+        Log("%s has no %s", lib_name, #name);                        \
+        ok = false;                                                  \
     }
     FPV_FUNCTIONS(FPV_FN)
 #undef FPV_FN
     if (!ok) return false;
     if (fpv.fpv_abi_version() != LIBFPV_ABI_VERSION) {
-        Log("libfpv.dylib has ABI %u, this plugin was built for %u", fpv.fpv_abi_version(), LIBFPV_ABI_VERSION);
+        Log("%s has ABI %u, this plugin was built for %u", lib_name, fpv.fpv_abi_version(), LIBFPV_ABI_VERSION);
         return false;
     }
     // libfpv.h lays fpv_frame out differently with LIBFPV_KAMIKAZE (12 radio
@@ -104,19 +123,19 @@ bool load() {
     // libfpv of the other kind would fill the frame 8 bytes off from where the
     // plugin reads it (wind, impacts, the video feed). Refuse it instead
     // (libfpv docs/INTEGRATION.md "Build the game for the same kind of libfpv").
-    bool lib_kamikaze = dlsym(lib, "fpv_kamikaze_poll_detonation") != nullptr;
+    bool lib_kamikaze = symbol("fpv_kamikaze_poll_detonation") != nullptr;
 #if defined(LIBFPV_KAMIKAZE)
     const bool mod_kamikaze = true;
 #else
     const bool mod_kamikaze = false;
 #endif
     if (lib_kamikaze != mod_kamikaze) {
-        Log("libfpv.dylib is a %s build but this plugin was built for a %s one: not loaded (build it with "
+        Log("%s is a %s build but this plugin was built for a %s one: not loaded (build it with "
             "-DREVC_FPV_KAMIKAZE=%s)",
-            lib_kamikaze ? "kamikaze" : "plain", mod_kamikaze ? "kamikaze" : "plain", lib_kamikaze ? "ON" : "OFF");
+            lib_name, lib_kamikaze ? "kamikaze" : "plain", mod_kamikaze ? "kamikaze" : "plain", lib_kamikaze ? "ON" : "OFF");
         return false;
     }
-#define FPV_FN(name) fpv.name = reinterpret_cast<decltype(fpv.name)>(dlsym(lib, #name));
+#define FPV_FN(name) fpv.name = reinterpret_cast<decltype(fpv.name)>(symbol(#name));
     FPV_KAMIKAZE_FUNCTIONS(FPV_FN)
 #undef FPV_FN
 
@@ -128,11 +147,23 @@ bool load() {
     cfg.coords = {FPV_AXIS_POS_X, FPV_AXIS_POS_Z, FPV_AXIS_POS_Y, 1.0f};
     cfg.log = &on_fpv_log;
     cfg.log_level = FPV_LOG_INFO;
-    // render.cpp draws the video feed with libfpv's fpv_video_gl3.h (the
+#if defined(_WIN32)
+    // libfpv calls its log callback from its own threads, across core
+    // reloads: the one in the loader (never unloaded) takes it.
+    if (auto loader_log = reinterpret_cast<fpv_log_fn>(reinterpret_cast<void *>(
+            GetProcAddress(GetModuleHandleA("libfpv-VC.asi"), "revc_fpv_libfpv_log"))))
+        cfg.log = loader_log;
+    // win/render.cpp draws the video feed with libfpv's fpv_video_d3d9.h, once
+    // its shaders compile (d3dcompiler_47.dll): F8 > Camera offers its effects.
+    if (video::start()) cfg.flags |= FPV_INIT_VIDEO_FEED;
+    cfg.host_name = "libfpv for Grand Theft Auto: Vice City";
+#else
+    // mac/render.cpp draws the video feed with libfpv's fpv_video_gl3.h (the
     // game's context is OpenGL 3.2+ core): F8 > Camera offers its effects.
     cfg.flags |= FPV_INIT_VIDEO_FEED;
     // F8 > About: the mod's build next to libfpv's, for bug reports.
     cfg.host_name = "GTA Vice City FPV (macOS)";
+#endif
     cfg.host_build = REVC_FPV_BUILD;
     cfg.host_url = "https://github.com/hammerill/reVC-mac-fpv";
     fpv_result r = fpv.fpv_global_init(&cfg);

@@ -1,16 +1,32 @@
-# Install GTA Vice City FPV (macOS)
+# Install GTA Vice City FPV
 
-Fly an FPV drone through Vice City with your own radio, gamepad or keyboard.
+Fly an FPV drone through Vice City with your own radio, gamepad or keyboard,
+on a Mac or a PC.
 
-**[Download libfpv-reVC.zip](https://github.com/hammerill/reVC-mac-fpv/releases/latest/download/libfpv-reVC.zip)**
+- **Mac:** [Download libfpv-reVC.zip](https://github.com/hammerill/reVC-mac-fpv/releases/latest/download/libfpv-reVC.zip)
+- **PC:** [Download libfpv-VC.zip](https://github.com/hammerill/reVC-mac-fpv/releases/latest/download/libfpv-VC.zip)
 
 ## 1. Have the game
 
-You need a Mac with Apple Silicon (M1 or later) and **GTA Vice City for
+**Mac:** you need Apple Silicon (M1 or later) and **GTA Vice City for
 macOS** (the reVC build), normally at `/Applications/GTA Vice City.app`.
 Start it once to check that it runs.
 
+**PC:** you need GTA Vice City **version 1.0** (`gta-vc.exe`), with these
+installed in the game folder:
+
+- an ASI loader (Ultimate ASI Loader),
+- **Mod Loader** (a `modloader` folder in the game folder),
+- **SkyGFX**, whose `rwd3d9.dll` lets the mod draw its goggles picture,
+  OSD and F8 settings. Without it the drone still flies, but none of that
+  shows.
+
+Other versions of `gta-vc.exe` (1.1, Steam) aren't supported: the mod stays
+off and its log says so.
+
 ## 2. Install
+
+### Mac
 
 1. Open the downloaded `libfpv-reVC.zip`. You get a `libfpv-reVC` folder.
 2. Open **Terminal** and run the installer from that folder:
@@ -25,6 +41,12 @@ Start it once to check that it runs.
 
 The installer copies the drone into the app and makes the game load it at
 startup. Hammerill Trainer, if you have it, keeps working.
+
+### PC
+
+Extract `libfpv-VC.zip` into the game's `modloader` folder. You get
+`modloader\libfpv\` with `libfpv-VC.asi`, `libfpv-VC.core.dll` and
+`libfpv.dll` in it.
 
 ## 3. Fly
 
@@ -58,29 +80,42 @@ quad. Keep the motor protocol on PWM and ARM on AUX1.
 
 ## Updating
 
-Download the newest `libfpv-reVC.zip` and run its `install.sh` the same way.
-Your settings are kept. (Versions before the plugin was renamed to
-`libfpv-reVC.dylib` are removed by the installer.)
+**Mac:** download the newest `libfpv-reVC.zip` and run its `install.sh` the
+same way. (Versions before the plugin was renamed to `libfpv-reVC.dylib` are
+removed by the installer.)
+
+**PC:** extract the newest `libfpv-VC.zip` over the old one, with the game
+closed.
+
+Your settings are kept.
 
 ## Uninstalling
 
-Run `bash uninstall.sh` from the `libfpv-reVC` folder (with the app's path if
-it's not in Applications). Your settings stay in
+**Mac:** run `bash uninstall.sh` from the `libfpv-reVC` folder (with the
+app's path if it's not in Applications). Your settings stay in
 `~/Library/Application Support/libfpv`, which other libfpv games share;
 delete it (and `GTA Vice City.app/Contents/Resources/fpv-data`, from older
 versions) to remove everything.
 
+**PC:** delete `modloader\libfpv`. Your settings stay in libfpv's shared
+folder (F8 > About shows where), which other libfpv games share.
+
 ## Something wrong?
 
-- **F7 does nothing:** look at the log, `libfpv-reVC.log` in
+- **F7 does nothing:** look at the log. On a Mac it is `libfpv-reVC.log` in
   `GTA Vice City.app/Contents/Resources/libfpv/` (right-click the app > Show
-  Package Contents). If there is no log, the plugin wasn't loaded: run
+  Package Contents); if there is none, the plugin wasn't loaded: run
   `install.sh` again. If it says the game build isn't supported, your reVC
-  build differs from the one the mod was made for.
-- **The game doesn't start:** run `uninstall.sh` and
+  build differs from the one the mod was made for. On a PC it is
+  `modloader\libfpv\libfpv-VC.log`; if there is none, the ASI loader or Mod
+  Loader isn't installed. If it says the exe isn't 1.0, the mod can't run
+  with that version.
+- **PC: the drone flies but there is no OSD, lens or F8 window:** SkyGFX's
+  `rwd3d9.dll` is missing from the game folder.
+- **The game doesn't start:** uninstall the mod and
   [open an issue](https://github.com/hammerill/reVC-mac-fpv/issues) with the
   log attached.
 - **Anything else:**
   [open an issue](https://github.com/hammerill/reVC-mac-fpv/issues) and
-  attach `libfpv-reVC.log`. F8 > About > "Copy build info" copies the
+  attach the log. F8 > About > "Copy build info" copies the
   versions to paste into it.

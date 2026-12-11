@@ -240,3 +240,71 @@ User request: bring the integration up to libfpv's current docs/INTEGRATION.md.
 2. Move Tommy here (Y), respawn (R), kamikaze detonation + endings.
 3. Verify ped heading write in move_here and ApplyMoveForce/InflictDamage.
 4. Report to user; don't commit unless asked.
+
+## PC version support (2026-12-11)
+User request: "add support for" the normal PC version of GTA Vice City
+(installed at D:\Games\Grand Theft Auto - Vice City), in this same repo next
+to the Mac one; do as much as possible without launching the game.
+- Game: gta-vc.exe 1.0 (entry 0x667BF0, `*(u32*)0x667BF0 == 0x53E58955`,
+  plugin-sdk's check). Heavily modded install: Ultimate ASI Loader
+  (dinput8.dll), modloader, CLEO, SilentPatch, SkyGFX (+ aap's rwd3d9.dll:
+  RenderWare on D3D9, exports RwD3D9GetCurrentD3DDevice), d3d8to9,
+  WidescreenFix, VCPS2Cam, FramerateVigilante, limit adjuster...
+- Layout: src/ = shared game logic; src/mac/ (plugin, hook, GL render,
+  CoreAudio, paths, log, vc_mac.cpp = dlsym init + checks); src/win/
+  (loader.cpp = libfpv-VC.asi, core.cpp = libfpv-VC.core.dll hooks,
+  input_win.cpp, render.cpp + video.cpp from gtasa-fpv, audio.cpp waveOut,
+  patch.cpp, vc_win.cpp/h = addresses, call sites, byte checks).
+  src/vc.cpp = shared accessors over src/vc_offsets.h (per platform).
+  src/keys.h = GLFW key codes (GLFW itself on Apple).
+- Calling conventions: VC_THISCALL (__thiscall on Win32) on member function
+  pointers in vc::Api; FindPlayerCoors returns CVector through a hidden
+  pointer the caller pops (VC_AGGREGATE_RETURN = callee_pop_aggregate_return(0);
+  checked in the built core: `ret`, not `ret 4`).
+- RW getters (RwCameraGetFrame/ViewWindow/FarClipPlane, RwFrameGetMatrix,
+  RwMatrixGet*, RwMatrixUpdate) are macros in RW 3: implemented in
+  vc_win.cpp (camera frame +4, viewWindow +0x68, near +0x80, far +0x84;
+  frame modelling matrix +0x10; matrix flags at +0xC).
+- PC offsets (all checked in the exe): TheCamera matrix +0 (CCamera has no
+  vtable; CPlaceable is a CMatrix of 0x48), entity matrix +4, m_rwObject
+  +0x4C, type/flags +0x50 (bOffscreen byte 0x55 bit 2 = bit 42, same as Mac),
+  ped health +0x354, m_fRotationCur +0x374 / Dest +0x378, m_pedIK +0x210,
+  move speed +0x70, turn +0x7C, mass +0xB8, pHandling +0x120 (flags +0xCC,
+  heli 0x20000), CAutomobile m_aWheelSpeed[1] +0x4F4, vehicle pool entry
+  0x5DC (pool flags +4, size +8), anim blendDelta +0x1C / flags +0x2E,
+  pad DisablePlayerControls +0xF0, RsGlobal width +0xC, ps +0x1C (HWND).
+  Fires gFireManager+4, 0x30 each (40); explosions gaExplosion 0x780C88,
+  0x38 each (48), iteration +0x24. Teleport is vtable slot 11 (Mac 12).
+  PC ScanWorld has no LOD multiplier (lod_distance() = 300).
+- Hooks: loader redirects Idle->CGame::Process (0x4A5DA0) and
+  FrontendIdle->CPad::UpdatePads (0x4A5C7E), subclasses the window
+  (RsGlobal.ps->window) and forwards messages to the core. Core: call sites
+  in vc_win.h (camera, audio service, RenderScene, RenderEffects, clouds,
+  horizon, ScanWorld + its two ScanSectorPoly calls, Render2dStuff's HUD
+  and text, DrawAfterFade, both RwCameraEndUpdate, DoBulletImpact x2,
+  UpdatePads->UpdateMouse); CPlayerPed vtable slot 8; detours on
+  FindPlayerCoors, FindPlayerCentreOfWorld(+NoSniperShift),
+  CColStore::LoadCollision, CPed::InflictDamage (returns bool, ret 14h).
+- Offset checks are warnings on Windows (the exe version is checked; other
+  mods such as FramerateVigilante may patch checked instructions).
+- Input: keys from WM_KEYDOWN/UP (letters/digits by scancode = US position),
+  WM_CHAR to the overlay; mouse from CPad::NewMouseControllerState after
+  UpdateMouse (raw deltas: undo MousePointerStateHelper's invert flags at
+  0xA10A4C/D outside the menu), then emptied while the overlay has input.
+- Device reset: TestCooperativeLevel each tick before rendering; textures
+  released when lost.
+- Build: cmake/mingw-w64-i686.cmake; local kamikaze build in
+  build/win32-kamikaze with libfpv build/win32-kamikaze; ./deploy-win.sh
+  copies to modloader/libfpv (and refuses a libfpv.dll older than the
+  checkout's libfpv.h).
+- CI (2026-12-11, user request): release.yml builds macOS (macos-26) and
+  Windows (ubuntu + MinGW i686) from one libfpv commit and publishes
+  libfpv-reVC.zip + libfpv-VC.zip (libfpv/ folder for modloader) in one
+  release. Non-kamikaze.
+- User tested the PC build in the game (2026-12-11): all works.
+
+### First in-game checklist (done by the user, all fine) the log
+(modloader/libfpv/libfpv-VC.log) shows "game loop and menu loop hooked",
+"hooks: ..." all 1 and no "unexpected bytes"; F8 opens the overlay with a
+working cursor; F7 flight, FPV view/lens/OSD, chase model, Esc handling,
+alt-tab (device reset), F view, Y, R, the stand-in, sky with roll.
