@@ -1,6 +1,6 @@
 #include "input.h"
 
-#include <GLFW/glfw3.h>
+#include "keys.h"
 
 #include <string>
 

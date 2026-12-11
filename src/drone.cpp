@@ -1,6 +1,6 @@
 #include "drone.h"
 
-#include <GLFW/glfw3.h>
+#include "keys.h"
 
 #include <chrono>
 #include <cmath>
@@ -723,7 +723,7 @@ void move_here() {
         Log("move here: unknown entity type, Tommy stays");
         return;
     }
-    api.SetHeading(vc::entity_matrix(mover), heading);
+    vc::set_heading(mover, heading);
     if (!car) {
         float *rot = &vc::ped_rotation(tommy);
         rot[0] = rot[1] = heading;  // current and wanted heading, or he turns back

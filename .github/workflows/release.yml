@@ -1,8 +1,12 @@
-# Builds the plugin and the latest libfpv for macOS arm64 and publishes
-# libfpv-reVC.zip (install.sh, uninstall.sh, the dylibs, libfpv's license) as a
-# new GitHub release on every push to main; docs/INSTALL.md becomes the
-# release page, so releases/latest is the link to send players. Run it by
-# hand (Actions > Release > Run workflow) to pick up a new libfpv.
+# Every push to main builds the mod and the latest libfpv for both games and
+# publishes them as one new GitHub release:
+#   - libfpv-reVC.zip: macOS arm64 (install.sh, uninstall.sh, the dylibs,
+#     libfpv's license), for the reVC build of the game;
+#   - libfpv-VC.zip: 32-bit Windows, a libfpv folder that goes straight into
+#     the PC game's modloader folder.
+# docs/INSTALL.md becomes the release page, so releases/latest is the link to
+# send players. Run it by hand (Actions > Release > Run workflow) to pick up a
+# new libfpv.
 name: Release
 
 on:
@@ -18,7 +22,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Both builds use the same libfpv commit.
+  libfpv:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - id: head
+        run: echo "sha=$(git ls-remote https://github.com/hammerill/libfpv HEAD | cut -f1)" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: libfpv
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hammerill/libfpv
+          ref: ${{ needs.libfpv.outputs.sha }}
           path: libfpv
           # Top level only: SimITL's own nested submodules use SSH URLs, and
           # libfpv builds from its flattened copies in third_party/ instead.
@@ -65,24 +80,106 @@ jobs:
           (cd dist/pkg && zip -9 -r ../libfpv-reVC.zip libfpv-reVC)
           unzip -l dist/libfpv-reVC.zip
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/libfpv-reVC.zip
+
+  windows:
+    needs: libfpv
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: reVC-fpv
+
+      - uses: actions/checkout@v4
+        with:
+          repository: hammerill/libfpv
+          ref: ${{ needs.libfpv.outputs.sha }}
+          path: libfpv
+          submodules: true
+
+      - name: Install the i686 MinGW-w64 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-posix g++-mingw-w64-i686-posix zip
+
+      - name: Build libfpv (i686)
+        run: |
+          cmake -S libfpv -B libfpv/build/win32 \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/libfpv/cmake/toolchains/mingw-w64-i686.cmake" \
+            -DLIBFPV_BUILD_TESTS=OFF -DLIBFPV_BUILD_EXAMPLES=OFF
+          cmake --build libfpv/build/win32 -j"$(nproc)"
+
+      - name: Build the mod
+        env:
+          REVC_FPV_VERSION: build-${{ github.run_number }}  # F8 > About shows it with the commit
+          REVC_FPV_BUILD_NUMBER: ${{ github.run_number }}   # the binaries' FILEVERSION
+        run: |
+          cmake -S reVC-fpv -B reVC-fpv/build/win32 \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/reVC-fpv/cmake/mingw-w64-i686.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DREVC_FPV_KAMIKAZE=OFF \
+            -DLIBFPV_DIR="$GITHUB_WORKSPACE/libfpv"
+          cmake --build reVC-fpv/build/win32 -j"$(nproc)"
+
+      # The core loads every function in src/fpvapi.h's FPV_FUNCTIONS and
+      # refuses a libfpv.dll that lacks one.
+      - name: Check libfpv's exports
+        run: |
+          i686-w64-mingw32-objdump -p libfpv/build/win32/libfpv.dll | sed -n 's/^\s*\[ *[0-9]*\] \(fpv_[a-z0-9_]*\)$/\1/p' | sort > exports.txt
+          sed -n '/^#define FPV_FUNCTIONS/,/^$/p' reVC-fpv/src/fpvapi.h | grep -o 'X(fpv_[a-z0-9_]*)' | sed 's/^X(//; s/)$//' | sort > needed.txt
+          echo "$(wc -l < needed.txt) functions needed, $(wc -l < exports.txt) exported"
+          missing=$(comm -23 needed.txt exports.txt)
+          [ -z "$missing" ] || { echo "libfpv.dll lacks: $missing"; exit 1; }
+
+      - name: Package
+        run: |
+          pkg=dist/pkg/libfpv
+          mkdir -p "$pkg"
+          cp reVC-fpv/build/win32/libfpv-VC.asi reVC-fpv/build/win32/libfpv-VC.core.dll libfpv/build/win32/libfpv.dll "$pkg/"
+          cp libfpv/LICENSE "$pkg/libfpv.LICENSE.txt"
+          cp reVC-fpv/LICENSE "$pkg/LICENSE.txt"
+          (cd dist/pkg && zip -9 -r ../libfpv-VC.zip libfpv)
+          unzip -l dist/libfpv-VC.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/libfpv-VC.zip
+
+  publish:
+    needs: [libfpv, macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: reVC-fpv
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          LIB_SHA: ${{ needs.libfpv.outputs.sha }}
         run: |
           mod_sha=$(git -C reVC-fpv rev-parse HEAD)
-          lib_sha=$(git -C libfpv rev-parse HEAD)
           {
             cat reVC-fpv/docs/INSTALL.md
             echo
             echo "## This build"
             echo
             echo "- reVC-fpv [\`${mod_sha:0:7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${mod_sha}): $(git -C reVC-fpv log -1 --format=%s)"
-            echo "- libfpv [\`${lib_sha:0:7}\`](https://github.com/hammerill/libfpv/commit/${lib_sha}) (source of \`libfpv.dylib\`, GPL-3.0-or-later)"
+            echo "- libfpv [\`${LIB_SHA:0:7}\`](https://github.com/hammerill/libfpv/commit/${LIB_SHA}) (source of \`libfpv.dylib\` and \`libfpv.dll\`, GPL-3.0-or-later)"
           } > dist/notes.md
+          ls -l dist
           tag="build-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" dist/libfpv-reVC.zip \
+          gh release create "$tag" dist/libfpv-reVC.zip dist/libfpv-VC.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$mod_sha" \
-            --title "GTA Vice City FPV (macOS) build ${GITHUB_RUN_NUMBER} ($(date -u +%Y-%m-%d))" \
+            --title "GTA Vice City FPV build ${GITHUB_RUN_NUMBER} ($(date -u +%Y-%m-%d))" \
             --notes-file dist/notes.md \
             --latest

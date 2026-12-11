@@ -1,14 +1,28 @@
-// The reVC (GTA Vice City for macOS, arm64) executable.
+// The game: GTA Vice City on macOS (reVC, arm64) or on Windows (gta-vc.exe
+// 1.0, x86).
 //
-// Functions and globals are found by their exported symbol names with
-// dlsym(). Struct field offsets can't be found that way: they were read from
-// the game's own code, and init() re-checks each one against the instruction
-// that uses it, so a different build turns the mod off instead of corrupting
-// the game.
+// macOS (mac/vc_mac.cpp): functions and globals are found by their exported
+// symbol names with dlsym(). Windows (win/vc_win.cpp): they are fixed
+// addresses in the 1.0 executable. Struct field offsets were read from the
+// game's own code, and init() re-checks each one against the instruction
+// that uses it (on Windows also the bytes at every address the mod hooks), so
+// a different build turns the mod off instead of corrupting the game.
 #pragma once
 
 #include <cstdint>
 #include <string>
+
+// Member functions of the game are __thiscall on 32-bit Windows (the object
+// in ECX); macOS has one calling convention.
+#if defined(_WIN32)
+#define VC_THISCALL __thiscall
+// A CVector returned by value comes back through a hidden pointer, which the
+// caller pops (MSVC's convention, which the game was built with).
+#define VC_AGGREGATE_RETURN __attribute__((callee_pop_aggregate_return(0)))
+#else
+#define VC_THISCALL
+#define VC_AGGREGATE_RETURN
+#endif
 
 namespace vc {
 
@@ -65,11 +79,16 @@ constexpr int kBoneHead = 5, kBoneNeck = 4, kBoneRightHand = 24, kBoneRightFinge
 // the running executable isn't the build the mod was made for.
 bool init(std::string &error);
 
+// Function types the hooks share with Api: the game's own calling conventions.
+using VoidFn = void (*)();
+using ThisFn = void(VC_THISCALL *)(void *self);
+using CoorsFn = CVector(VC_AGGREGATE_RETURN *)();
+
 // --- function pointers (null until init() succeeded) ---------------------------
 struct Api {
     // game functions the mod detours
     void (*CGame_Process)();
-    void (*CCamera_Process)(void *camera);
+    void(VC_THISCALL *CCamera_Process)(void *camera);
     void (*RenderScene)();
     void (*CHud_Draw)();
     void (*CHud_DrawAfterFade)();
@@ -77,21 +96,22 @@ struct Api {
     void (*CDarkel_DrawMessages)();
     void (*CGarages_PrintMessages)();
     void (*CPickups_RenderPickUpText)();
-    void (*DisplayRadioStationName)(void *music_manager);
+    void(VC_THISCALL *DisplayRadioStationName)(void *music_manager);
     void (*CColStore_LoadCollision)(const float pos2d[2]);
     const CVector *(*FindPlayerCentreOfWorld)(int player);
     const CVector *(*FindPlayerCentreOfWorld_NoSniperShift)();
-    CVector (*FindPlayerCoors)();
+    CoorsFn FindPlayerCoors;
     void (*CClouds_RenderBackground)(int16_t top_r, int16_t top_g, int16_t top_b, int16_t bottom_r,
                                      int16_t bottom_g, int16_t bottom_b, int16_t alpha);
     void (*CClouds_RenderHorizon)();
     void (*CRenderer_ScanWorld)();
     void (*CRenderer_ScanSectorPoly)(RwV2d *poly, int count, void (*scan)(void *list));
     void (*RenderEffects)();
-    void (*CPlayerPed_ProcessControl)(CEntity *ped);
-    void (*cAudioManager_Service)(void *audio_manager);
+    void(VC_THISCALL *CPlayerPed_ProcessControl)(CEntity *ped);
+    // macOS: cAudioManager::Service(AudioManager); Windows: cDMAudio::Service(DMAudio), which calls it
+    void(VC_THISCALL *cAudioManager_Service)(void *audio_manager);
     // CWeapon::DoBulletImpact(shooter, victim, source, target, colpoint, ahead): every instant-hit bullet
-    void (*CWeapon_DoBulletImpact)(void *weapon, CEntity *shooter, CEntity *victim, CVector *source, CVector *target,
+    void(VC_THISCALL *CWeapon_DoBulletImpact)(void *weapon, CEntity *shooter, CEntity *victim, CVector *source, CVector *target,
                                    CColPoint *point, float ahead_x, float ahead_y);
     // PedInflictDamage (below) is detoured too
 
@@ -102,35 +122,34 @@ struct Api {
     bool (*ProcessLineOfSight)(const CVector &from, const CVector &to, CColPoint &point, CEntity *&entity,
                                bool buildings, bool vehicles, bool peds, bool objects, bool dummies,
                                bool ignoreSeeThrough, bool ignoreSomeObjects, bool ignoreShootThrough);
-    void (*CalculateDerivedValues)(void *camera);
+    void(VC_THISCALL *CalculateDerivedValues)(void *camera);
     void (*SetFOV)(float fov);
     void (*LoadScene)(const CVector &pos);
     void (*AddCollisionNeededAtPosn)(const float pos2d[2]);
-    void (*SetHeading)(void *matrix, float heading);
     int (*GetPedRef)(CEntity *);
     int (*GetVehicleRef)(CEntity *);
     int (*GetObjectRef)(CEntity *);
     CEntity *(*GetPed)(int);
     CEntity *(*GetVehicle)(int);
     CEntity *(*GetObject)(int);
-    bool (*PedInflictDamage)(CEntity *ped, CEntity *by, int weapon, float damage, int piece, uint8_t direction);
-    void (*VehicleInflictDamage)(CEntity *vehicle, CEntity *by, int weapon, float damage, CVector at);
-    void (*ApplyMoveForce)(CEntity *physical, float x, float y, float z);
+    bool(VC_THISCALL *PedInflictDamage)(CEntity *ped, CEntity *by, int weapon, float damage, int piece, uint8_t direction);
+    void(VC_THISCALL *VehicleInflictDamage)(CEntity *vehicle, CEntity *by, int weapon, float damage, CVector at);
+    void(VC_THISCALL *ApplyMoveForce)(CEntity *physical, float x, float y, float z);
     bool (*AddExplosion)(CEntity *victim, CEntity *creator, int type, const CVector &pos, uint32_t lifetime,
                          bool sound);
-    void (*PlayFrontEndSound)(void *dmaudio, uint16_t sound, uint32_t volume);
-    void (*ReportCollision)(void *dmaudio, CEntity *a, CEntity *b, uint8_t surfaceA, uint8_t surfaceB, float power,
+    void(VC_THISCALL *PlayFrontEndSound)(void *dmaudio, uint16_t sound, uint32_t volume);
+    void(VC_THISCALL *ReportCollision)(void *dmaudio, CEntity *a, CEntity *b, uint8_t surfaceA, uint8_t surfaceB, float power,
                             float velocity);
-    using TeleportFn = void (*)(CEntity *entity, CVector pos);
+    using TeleportFn = void(VC_THISCALL *)(CEntity *entity, CVector pos);
     TeleportFn TeleportFns[4];  // CPed, CAutomobile, CBike, CBoat
     void (*ScanSectorList_Priority)(void *list);  // only compared with
     void (*DrawAnyRect)(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
                         const CRGBA &c1, const CRGBA &c2, const CRGBA &c3, const CRGBA &c4);
     void (*WorldAdd)(CEntity *);
     void (*WorldRemove)(CEntity *);
-    void (*MatrixUpdateRW)(CMatrix *matrix);  // an entity's matrix to its RwFrame
-    void (*UpdateRwFrame)(CEntity *);
-    void (*UpdateRpHAnim)(CEntity *);
+    void(VC_THISCALL *MatrixUpdateRW)(CMatrix *matrix);  // an entity's matrix to its RwFrame
+    void(VC_THISCALL *UpdateRwFrame)(CEntity *);
+    void(VC_THISCALL *UpdateRpHAnim)(CEntity *);
     void *(*BlendAnimation)(void *clump, int group, int anim, float delta);
     void *(*GetAssociation)(void *clump, uint32_t anim);
     void *(*GetAnimHierarchyFromSkinClump)(void *clump);
@@ -138,10 +157,10 @@ struct Api {
     float *(*RpHAnimHierarchyGetMatrixArray)(void *hierarchy);  // RwMatrix[], 16 floats each
     void (*RemoveBuildingsNotInArea)(int area);
     bool (*GetWaterLevel)(float x, float y, float z, float *level, bool dont_check_z);
-    CVector *(*GetExplosionPosition)(uint8_t id);  // &gaExplosion[id].m_vecPosition
-    void (*GetComponentPosition)(void *ped_ik, CVector &out, uint32_t node);  // CPedIK
+    void(VC_THISCALL *GetComponentPosition)(void *ped_ik, CVector &out, uint32_t node);  // CPedIK
 
-    // RenderWare (librw through re3's wrappers)
+    // RenderWare (macOS: librw through re3's wrappers; Windows: RenderWare 3.
+    // The getters are macros there, so the mod implements them: win/vc_win.cpp.)
     void (*RwCameraSetNearClipPlane)(void *camera, float near_plane);
     float (*RwCameraGetFarClipPlane)(void *camera);
     void *(*RwCameraGetFrame)(void *camera);
@@ -184,6 +203,7 @@ struct Api {
     void **VehiclePool;        // CPools::ms_pVehiclePool
     void *AutomobileVtable;    // what a CAutomobile's vptr points at
     void *HeliVtable;          // CHeli (the police and news helicopters)
+    uint8_t *Explosions;       // gaExplosion
 };
 extern Api api;
 
@@ -197,7 +217,7 @@ CMatrix *entity_matrix(CEntity *e);
 CVector entity_position(CEntity *e);
 EntityType type_of(CEntity *e);
 void *rw_object(CEntity *e);    // RpClump for peds
-// CEntity's flag bits, counted from m_type at +0x60 (6 bytes of bit fields)
+// CEntity's flag bits, counted from m_type (macOS +0x60, Windows +0x50; 6 bytes of bit fields)
 constexpr uint64_t kUsesCollision = 1ull << 8, kVisible = 1ull << 18, kOffscreen = 1ull << 42;
 bool flag(CEntity *e, uint64_t flag);
 void set_flag(CEntity *e, uint64_t flag, bool on);
@@ -243,5 +263,9 @@ bool replay_playing();
 
 // Moves the player (or their vehicle) through the entity's own Teleport.
 bool teleport(CEntity *entity, CVector pos);
+
+// Turns the entity to face `heading` (radians, 0 north, counter-clockwise),
+// upright, where it stands (as CPlaceable::SetHeading).
+void set_heading(CEntity *entity, float heading);
 
 }  // namespace vc

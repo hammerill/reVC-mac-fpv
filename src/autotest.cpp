@@ -1,13 +1,9 @@
 // The autotest launches the drone, arms it in angle mode through injected
 // channels, climbs, flies forward, and saves a screenshot from each camera
-// (Resources/libfpv/shots/), logging the drone's state as it goes. Then it lands the
+// (the mod's data folder: paths.h), logging the drone's state as it goes. Then it lands the
 // session (F7) and leaves the game as it was. A file reading "at x y z"
 // first moves Tommy there and gives the city 3 s to stream in.
 #include "autotest.h"
-
-#include <GLFW/glfw3.h>
-#include <dlfcn.h>
-#include <sys/stat.h>
 
 #include <chrono>
 #include <cstdio>
@@ -50,23 +46,19 @@ void tick() {
         static int counter = 0;
         if (++counter % 30) return;
         std::string trigger = paths::data_dir() + "/autotest.txt";
-        struct stat st;
-        if (stat(trigger.c_str(), &st) != 0 || !vc::api.FindPlayerPed() || vc::paused()) return;
+        if (!vc::api.FindPlayerPed() || vc::paused()) return;
+        FILE *f = std::fopen(trigger.c_str(), "r");
+        if (!f) return;
         vc::CVector at{};
-        bool teleport = false;
-        if (FILE *f = std::fopen(trigger.c_str(), "r")) {
-            teleport = std::fscanf(f, " at %f %f %f", &at.x, &at.y, &at.z) == 3;
-            std::fclose(f);
-        }
+        bool teleport = std::fscanf(f, " at %f %f %f", &at.x, &at.y, &at.z) == 3;
+        std::fclose(f);
         std::remove(trigger.c_str());
         if (drone::active()) drone::toggle();
         if (teleport) {
             Log("autotest: Tommy to %.2f %.2f %.2f, outdoors", at.x, at.y, at.z);
             // As the script command SET_AREA_VISIBLE 0: leave any interior.
-            static auto *area = static_cast<int *>(dlsym(RTLD_DEFAULT, "_ZN5CGame8currAreaE"));
-            static auto *remove_buildings = reinterpret_cast<void (*)(int)>(
-                dlsym(RTLD_DEFAULT, "_ZN10CStreaming24RemoveBuildingsNotInAreaEi"));
-            if (area && remove_buildings) *area = 0, remove_buildings(0);
+            *vc::api.currArea = 0;
+            vc::api.RemoveBuildingsNotInArea(0);
             vc::api.LoadScene(at);
             vc::teleport(vc::api.FindPlayerPed(), at);
             g_waiting = true;

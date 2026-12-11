@@ -32,4 +32,6 @@ std::string data_dir() {
 
 std::string legacy_data_dir() { return resources_dir() + "/fpv-data"; }
 
+std::string library_dir() { return frameworks_dir(); }
+
 }  // namespace paths
