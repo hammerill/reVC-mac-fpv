@@ -48,7 +48,7 @@ bool g_game_ok = false;  // the loop and the camera are hooked
 
 // What the hooks call in turn: the game, or another mod's hook.
 struct Original {
-    CameraFn camera_process;
+    CameraFn camera_process, borders;
     vc::ThisFn audio_service, radio_name, process_control, update_mouse;
     vc::VoidFn render_scene, render_effects, scan_world, render_horizon, hud_draw, hud_after_fade, messages_display,
         darkel_messages, garage_messages, pickup_text;
@@ -185,6 +185,10 @@ void __thiscall radio_name_hook(void *music_manager) {
 void pickup_text_hook() {
     if (!drone::hide_hud()) g.pickup_text();
 }
+// A cutscene's black bars, over the drone's picture.
+void __thiscall borders_hook(void *camera) {
+    if (!drone::hide_borders()) g.borders(camera);
+}
 void hud_after_fade_hook() {
     if (!drone::hide_text()) g.hud_after_fade();
 }
@@ -288,6 +292,7 @@ void install_hooks() {
     redirect(g.scan_poly_main, w::kScanWorldPolyMain, &scan_poly_main_hook);
     redirect(g.pickup_text, w::kRender2dPickupText, &pickup_text_hook);
     redirect(g.radio_name, w::kRender2dRadioName, &radio_name_hook);
+    redirect(g.borders, w::kRender2dBorders, &borders_hook);
     redirect(g.hud_draw, w::kRender2dHud, &hud_draw_hook);
     redirect(g.messages_display, w::kRender2dMessages, &messages_display_hook);
     redirect(g.darkel_messages, w::kRender2dDarkel, &darkel_messages_hook);
@@ -312,13 +317,13 @@ void install_hooks() {
     g_game_ok = g.camera_process != nullptr;
     standin::set_available(g.find_coors && g.process_control && g.ped_damage && g.scan_world && g.render_effects);
     Log("hooks: camera %d scene %d hud %d/%d/%d text %d/%d/%d/%d streaming %d/%d/%d/%d sky %d/%d/%d scan %d/%d/%d "
-        "effects %d standin %d/%d ear %d bullets %d/%d frame %d/%d mouse %d",
+        "effects %d standin %d/%d ear %d bullets %d/%d frame %d/%d mouse %d bars %d",
         !!g.camera_process, !!g.render_scene, !!g.hud_draw, !!g.radio_name, !!g.pickup_text, !!g.hud_after_fade,
         !!g.messages_display, !!g.darkel_messages, !!g.garage_messages, !!g.load_collision, !!g.centre_of_world,
         !!g.centre_no_sniper, !!g.find_coors, !!g.render_background, !!g.render_background2, !!g.render_horizon,
         !!g.scan_world, !!g.scan_poly_priority, !!g.scan_poly_main, !!g.render_effects, !!g.process_control,
         !!g.ped_damage, !!g.audio_service, !!g.bullet_impact1, !!g.bullet_impact2, !!g.idle_end_update,
-        !!g.frontend_end_update, !!g.update_mouse);
+        !!g.frontend_end_update, !!g.update_mouse, !!g.borders);
     if (!g_game_ok) Log("the FPV drone is off");
 }
 

@@ -120,6 +120,8 @@ bool init(std::string &error) {
     at(api.CalculateDerivedValues, 0x46C3B6);
     at(api.SetFOV, 0x54A2E0);
     at(api.LoadScene, 0x40AF60);
+    at(api.LoadSceneCollision, 0x40AF30);
+    at(api.CCamera_DrawBordersForWideScreen, 0x46FC1C);
     at(api.AddCollisionNeededAtPosn, 0x62A6B0);
     at(api.GetPedRef, 0x4C0020);
     at(api.GetVehicleRef, 0x4BFFE0);
@@ -189,6 +191,7 @@ bool init(std::string &error) {
     at(api.CodePause, 0xA10B76);
     at(api.TimeInMilliseconds, 0x974B2C);
     at(api.ReplayMode, 0xA10AF6);
+    at(api.CutsceneRunning, 0xA10AB2);
     at(api.AmbientRed, 0x978D18);
     at(api.AmbientGreen, 0xA0D8CC);
     at(api.AmbientBlue, 0xA0FCA8);

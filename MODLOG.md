@@ -308,3 +308,55 @@ to the Mac one; do as much as possible without launching the game.
 "hooks: ..." all 1 and no "unexpected bytes"; F8 opens the overlay with a
 working cursor; F7 flight, FPV view/lens/OSD, chase model, Esc handling,
 alt-tab (device reset), F view, Y, R, the stand-in, sky with roll.
+
+## Flying in cutscenes (2026-12-13)
+User request: F7 in a cutscene already flies; (1) hide the black bars,
+(2) better launch points (interior cutscenes spawned at Tommy, far away;
+the Docks heli meeting was fine), (3) recall the drone when the game moves
+to the next scene instead of letting it struggle to load with the drone up.
+- CCutsceneMgr::ms_running: PC 0xA10AB2 (CGame::Process tests it before
+  CTheCarGenerators::Process 0x5A6C80); ms_cutsceneProcessing 0xA10B63.
+  Mac: `_ZN12CCutsceneMgr10ms_runningE`, resolved optionally (dlsym, not R)
+  like DrawBordersForWideScreen and LoadSceneCollision: a build without
+  them still flies, logged as "bars"/"cutscenes" in the hooks line.
+- Bars: PC call site Render2dStuff 0x4A61EE -> CCamera::DrawBordersForWideScreen
+  0x46FC1C (thiscall, TheCamera); Mac detour by symbol. Skipped while
+  drone::camera_on() (the pilot view shows them again).
+- Launch point (drone.cpp place_scene_spawn): Tommy's usual point if the
+  cutscene camera (TheCamera's matrix at tick time) is < 30 m away and sees
+  it; else 3 m along the camera's forward (stopped 0.5 m before a hit),
+  dropped onto the ground (50 m probe), heading = the camera's. Ground
+  missed: CStreaming::LoadSceneCollision there at once (PC 0x40AF30) with
+  Tommy as the col second point, then probe again.
+- In a cutscene flight the pilot (home, LOS, links) stands under the camera
+  (g_scene_pilot; drone::pilot_position stays Tommy for the collision hook's
+  second point); no stand-in, no pilot pose, no Move Tommy here; R respawns
+  at the launch point even after the pilot view.
+- Recall: tick() stops the drone (as F7) when cutscene_running() differs
+  from what it was at launch: a cutscene ending, or one starting mid-flight.
+- Built + deployed (win32-kamikaze, libfpv rebuilt to 1.7.3). Not tested
+  in game yet; Mac not built here.
+
+### Cutscene test 1 (user, same day): drone under the ground in 3/3 scenes
+- Log: Tommy 460-850 m from the cutscene camera in all of them (scripts put
+  him elsewhere), so the camera branch ran each time, Docks too. Impacts on
+  the floor from below (n 0 0 -1 at 11.03 while the drone sat at 9.83).
+- Cause 1: until the first frame, drone_position() was false, so the
+  collision hook streamed around Tommy and dropped the scene's col. Now it
+  returns g_spawn_pos before the first frame.
+- Cause 2: the ground probe ran before the scene's col was in and went
+  through the floor to something under it. LoadSceneCollision now always
+  runs at the cutscene launch point (one short hitch per cutscene launch).
+
+## Recordings name (2026-12-13)
+host_name (also <data_dir>/recordings/<host_name>) is "gtavc-fpv" on both
+platforms (was "libfpv for Grand Theft Auto: Vice City" on Windows, "GTA
+Vice City FPV (macOS)" on Mac). Same name because the flights are
+interchangeable: no fpv_record_host_data, no level name, same map/units/
+coords. Old flights stay in recordings/libfpv-for-Grand-Theft-Auto-Vice-City
+(not moved: replays not reworked yet, user request).
+- Then (user): host_name is the short name everywhere; the full title goes
+  in a new fpv_global_config.host_title (added to libfpv after host_url,
+  shown as the About tab's name, host_name under it as "Short name").
+  host_title = "libfpv for Grand Theft Auto: Vice City" on both platforms.
+  Needs a libfpv with host_title (CI builds libfpv main: libfpv first).

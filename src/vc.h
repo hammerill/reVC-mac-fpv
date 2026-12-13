@@ -114,6 +114,8 @@ struct Api {
     void(VC_THISCALL *CWeapon_DoBulletImpact)(void *weapon, CEntity *shooter, CEntity *victim, CVector *source, CVector *target,
                                    CColPoint *point, float ahead_x, float ahead_y);
     // PedInflictDamage (below) is detoured too
+    // CCamera::DrawBordersForWideScreen: the cutscenes' black bars (Windows: its call in Render2dStuff)
+    void(VC_THISCALL *CCamera_DrawBordersForWideScreen)(void *camera);
 
     // game functions the mod calls
     CEntity *(*FindPlayerPed)();
@@ -125,6 +127,7 @@ struct Api {
     void(VC_THISCALL *CalculateDerivedValues)(void *camera);
     void (*SetFOV)(float fov);
     void (*LoadScene)(const CVector &pos);
+    void (*LoadSceneCollision)(const CVector &pos);  // CColStore::LoadCollision there, loaded at once
     void (*AddCollisionNeededAtPosn)(const float pos2d[2]);
     int (*GetPedRef)(CEntity *);
     int (*GetVehicleRef)(CEntity *);
@@ -196,6 +199,7 @@ struct Api {
     bool *CodePause;
     uint32_t *TimeInMilliseconds;
     uint8_t *ReplayMode;
+    bool *CutsceneRunning;     // CCutsceneMgr::ms_running (null if the macOS build lacks it)
     float *AmbientRed, *AmbientGreen, *AmbientBlue;
     float *DirectionalRed, *DirectionalGreen, *DirectionalBlue;
     float *Wind;               // CWeather::Wind: 0.25 sunny, 0.7 cloudy, 1 rain, more in storms
@@ -260,6 +264,7 @@ constexpr uint8_t kSurfaceWater = 19;
 
 bool paused();          // pause menu or code pause
 bool replay_playing();
+bool cutscene_running();  // a cutscene (CCutsceneMgr) plays
 
 // Moves the player (or their vehicle) through the entity's own Teleport.
 bool teleport(CEntity *entity, CVector pos);

@@ -137,6 +137,8 @@ bool paused() { return *api.UserPause || *api.CodePause; }
 
 bool replay_playing() { return *api.ReplayMode == 1; }
 
+bool cutscene_running() { return api.CutsceneRunning && *api.CutsceneRunning; }
+
 bool teleport(CEntity *entity, CVector pos) {
     // Teleport() is virtual. Only call it if the slot holds one of the
     // implementations we know.

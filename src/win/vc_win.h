@@ -31,6 +31,7 @@ constexpr CallSite kRenderListScanWorld = {0x4CA3EE, 0x4C85E0};   // ConstructRe
 constexpr CallSite kScanWorldPolyPriority = {0x4C8B08, 0x4C8FE0};  // ScanWorld -> ScanSectorPoly
 constexpr CallSite kScanWorldPolyMain = {0x4C8C29, 0x4C8FE0};
 constexpr CallSite kRender2dPickupText = {0x4A61DB, 0x43E5E0};    // Render2dStuff -> CPickups::RenderPickUpText
+constexpr CallSite kRender2dBorders = {0x4A61EE, 0x46FC1C};       // -> CCamera::DrawBordersForWideScreen
 constexpr CallSite kRender2dRadioName = {0x4A64B9, 0x5F9EE0};     // -> cMusicManager::DisplayRadioStationName
 constexpr CallSite kRender2dHud = {0x4A64D0, 0x557320};           // -> CHud::Draw
 constexpr CallSite kRender2dMessages = {0x4A64E4, 0x584550};      // -> CMessages::Display

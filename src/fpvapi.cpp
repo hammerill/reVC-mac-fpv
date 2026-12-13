@@ -156,14 +156,18 @@ bool load() {
     // win/render.cpp draws the video feed with libfpv's fpv_video_d3d9.h, once
     // its shaders compile (d3dcompiler_47.dll): F8 > Camera offers its effects.
     if (video::start()) cfg.flags |= FPV_INIT_VIDEO_FEED;
-    cfg.host_name = "libfpv for Grand Theft Auto: Vice City";
 #else
     // mac/render.cpp draws the video feed with libfpv's fpv_video_gl3.h (the
     // game's context is OpenGL 3.2+ core): F8 > Camera offers its effects.
     cfg.flags |= FPV_INIT_VIDEO_FEED;
-    // F8 > About: the mod's build next to libfpv's, for bug reports.
-    cfg.host_name = "GTA Vice City FPV (macOS)";
 #endif
+    // F8 > About names the mod and its build next to libfpv's, for bug
+    // reports. The short name is also the recordings folder,
+    // <data_dir>/recordings/<host_name>, the same on both platforms: their
+    // flights are the same (Vice City's map and units, no host data), so a
+    // flight recorded on Windows plays in reVC and back.
+    cfg.host_title = "libfpv for Grand Theft Auto: Vice City";
+    cfg.host_name = "gtavc-fpv";
     cfg.host_build = REVC_FPV_BUILD;
     cfg.host_url = "https://github.com/hammerill/reVC-mac-fpv";
     fpv_result r = fpv.fpv_global_init(&cfg);

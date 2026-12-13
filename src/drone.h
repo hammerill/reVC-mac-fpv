@@ -38,8 +38,12 @@ bool camera_on();
 bool hide_hud();
 bool hide_text();
 
+// A cutscene's black bars: never over the drone's picture.
+bool hide_borders();
+
 // Where the world should stream and populate around (the drone), and where
-// the pilot stands. False when not flying.
+// Tommy stands (his spot while he stands in; in a cutscene flight, not the
+// drone's pilot, who stands by the cutscene's camera). False when not flying.
 bool drone_position(vc::CVector *out);
 bool pilot_position(vc::CVector *out);
 

@@ -164,6 +164,13 @@ bool init(std::string &error) {
     R(CodePause, "_ZN6CTimer11m_CodePauseE");
     R(TimeInMilliseconds, "_ZN6CTimer22m_snTimeInMillisecondsE");
     R(ReplayMode, "_ZN7CReplay4ModeE");
+    // Only for flights in cutscenes (the bars, the launch point, the recall
+    // at their end): not required, so a build without them still flies.
+    api.CutsceneRunning = static_cast<bool *>(dlsym(RTLD_MAIN_ONLY, "_ZN12CCutsceneMgr10ms_runningE"));
+    api.CCamera_DrawBordersForWideScreen = reinterpret_cast<decltype(api.CCamera_DrawBordersForWideScreen)>(
+        dlsym(RTLD_MAIN_ONLY, "_ZN7CCamera24DrawBordersForWideScreenEv"));
+    api.LoadSceneCollision = reinterpret_cast<decltype(api.LoadSceneCollision)>(
+        dlsym(RTLD_MAIN_ONLY, "_ZN10CStreaming18LoadSceneCollisionERK7CVector"));
     R(AmbientRed, "_ZN10CTimeCycle20m_fCurrentAmbientRedE");
     R(AmbientGreen, "_ZN10CTimeCycle22m_fCurrentAmbientGreenE");
     R(AmbientBlue, "_ZN10CTimeCycle21m_fCurrentAmbientBlueE");

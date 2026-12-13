@@ -55,6 +55,7 @@ bool g_game_ok = false;  // the executable matched and the hooks are in
 struct Original {
     void (*game_process)();
     void (*camera_process)(void *);
+    void (*borders)(void *);
     void (*render_scene)();
     void (*hud_draw)();
     void (*hud_after_fade)();
@@ -184,6 +185,10 @@ void hud_draw_hook() {
 void radio_name_hook(void *music_manager) {
     if (!drone::hide_hud()) g.radio_name(music_manager);
 }
+// A cutscene's black bars, over the drone's picture.
+void borders_hook(void *camera) {
+    if (!drone::hide_borders()) g.borders(camera);
+}
 void pickup_text_hook() {
     if (!drone::hide_hud()) g.pickup_text();
 }
@@ -257,6 +262,7 @@ void install_game_hooks() {
     HOOK(darkel_messages, CDarkel_DrawMessages, darkel_messages_hook);
     HOOK(garage_messages, CGarages_PrintMessages, garage_messages_hook);
     HOOK(pickup_text, CPickups_RenderPickUpText, pickup_text_hook);
+    HOOK(borders, CCamera_DrawBordersForWideScreen, borders_hook);
     HOOK(radio_name, DisplayRadioStationName, radio_name_hook);
     HOOK(load_collision, CColStore_LoadCollision, load_collision_hook);
     HOOK(centre_of_world, FindPlayerCentreOfWorld, centre_of_world_hook);
@@ -277,12 +283,12 @@ void install_game_hooks() {
     g_game_ok = g.game_process && g.camera_process;
     standin::set_available(g.find_coors && g.process_control && g.ped_damage && g.scan_world && g.render_effects);
     Log("hooks: loop %d camera %d scene %d hud %d/%d/%d text %d/%d/%d/%d streaming %d/%d/%d/%d sky %d/%d scan %d/%d "
-        "effects %d standin %d/%d ear %d bullets %d",
+        "effects %d standin %d/%d ear %d bullets %d bars %d cutscenes %d",
         !!g.game_process, !!g.camera_process, !!g.render_scene, !!g.hud_draw, !!g.radio_name, !!g.pickup_text,
         !!g.hud_after_fade, !!g.messages_display, !!g.darkel_messages, !!g.garage_messages, !!g.load_collision,
         !!g.centre_of_world, !!g.centre_no_sniper, !!g.find_coors, !!g.render_background, !!g.render_horizon,
         !!g.scan_world, !!g.scan_sector_poly, !!g.render_effects, !!g.process_control, !!g.ped_damage,
-        !!g.audio_service, !!g.bullet_impact);
+        !!g.audio_service, !!g.bullet_impact, !!g.borders, !!api.CutsceneRunning);
     if (!g_game_ok) Log("the FPV drone is off");
 }
 

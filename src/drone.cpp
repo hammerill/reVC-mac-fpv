@@ -2,6 +2,7 @@
 
 #include "keys.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -31,6 +32,11 @@ constexpr float kNearClip = 0.2f;           // with clear space in front of the 
 constexpr float kMinNearClip = 0.02f;       // when the lens almost touches something
 constexpr float kWidestAspect = 2.4f;       // frustum probes cover up to 21:9
 constexpr float kPedFeet = 1.0f;            // a ped's position is this far above his feet
+// Launched in a cutscene: Tommy's launch point if the cutscene's camera is
+// this close and sees it, else this far in front of the camera.
+constexpr float kSceneNear = 30.0f;
+constexpr float kSceneAhead = 3.0f;
+constexpr float kSceneDrop = 50.0f;  // ground searched this far under that point
 #if defined(LIBFPV_KAMIKAZE)
 constexpr float kCutsceneDistance = 14.0f;  // blast camera back from the blast, horizontally
 constexpr float kCutsceneHeight = 5.0f;     // and up
@@ -50,6 +56,12 @@ bool g_pilot_moved = false;  // the pilot view was used this flight: Tommy may n
 bool g_pilot_key_down = false;
 float g_spawn_pos[3];
 float g_spawn_rot[4];
+// The flight began in a cutscene (or outside one): it is recalled when that
+// changes, before the game loads the next scene. In a cutscene the pilot
+// stands by the cutscene's camera, not at Tommy (often far away: the
+// interiors are elsewhere on the map), and Tommy neither stands in nor poses.
+bool g_in_cutscene = false;
+vc::CVector g_scene_pilot{};  // that pilot, as a ped's position (feet + kPedFeet)
 std::chrono::steady_clock::time_point g_last_step;
 double g_first_sim_time = -1;  // sim clock at the first frame of this flight
 fpv_frame g_frame{};
@@ -181,11 +193,21 @@ void apply_camera(const fpv_camera &c, bool fpv_view) {
     set_shot(c.position, c.forward, c.up, c.right, fov, fpv_view ? near_clip_for(c, fov) : kNearClip);
 }
 
+// Where the drone's pilot stands, as a ped's position: Tommy (his spot while
+// he stands in), or in a cutscene flight by the cutscene's camera.
+bool pilot_spot(vc::CVector *out) {
+    if (g_drone && g_in_cutscene) {
+        *out = g_scene_pilot;
+        return true;
+    }
+    return pilot_position(out);
+}
+
 // Betaflight's home arrow, home distance and GPS Rescue lead back to Tommy
-// (his own spot while he stands in for the drone).
+// (his own spot while he stands in for the drone), or the cutscene's pilot.
 void update_home() {
     vc::CVector p;
-    if (!pilot_position(&p)) return;
+    if (!pilot_spot(&p)) return;
     float home[3] = {p.x, p.y, p.z};
     fpv.fpv_gps_set_home(home);
 }
@@ -195,7 +217,7 @@ void update_home() {
 // wherever he walks or drives (the pilot view).
 void update_pilot_position() {
     vc::CVector p;
-    if (!pilot_position(&p)) return;
+    if (!pilot_spot(&p)) return;
     float feet[3] = {p.x, p.y, p.z - kPedFeet};
     fpv.fpv_drone_set_pilot_position(g_drone, feet);
 }
@@ -251,7 +273,7 @@ void update_pose(const fpv_frame &frame) {
     vc::CEntity *tommy = api.FindPlayerPed();
     if (!tommy || api.FindPlayerVehicle()) return;
     bool radio = (frame.flags & FPV_DRONE_RADIO_ACTIVE) != 0;
-    pilot::hold(tommy, !g_pilot_view && radio && (fpvapi::pilot_config().features & FPV_PILOT_POSE));
+    pilot::hold(tommy, !g_pilot_view && !g_in_cutscene && radio && (fpvapi::pilot_config().features & FPV_PILOT_POSE));
 }
 
 // Where a drone starts (a launch, or a respawn after the pilot view): in
@@ -278,6 +300,66 @@ bool place_spawn(vc::CEntity *tommy, vc::CEntity *car, float *heading) {
     return ground;
 }
 
+float distance(const float a[3], const float b[3]) {
+    float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
+
+// A cutscene: the drone starts where the player is looking. Tommy's launch
+// point (place_spawn) if the cutscene's camera is near and sees it (outdoor
+// scenes played where Tommy stands), else a few metres in front of the
+// camera, on the ground under that point; the pilot stands under the camera.
+// The collision there may not be in memory (the scene is far from Tommy):
+// then it is loaded at once. Sets g_spawn_pos/rot and g_scene_pilot.
+bool place_scene_spawn(vc::CEntity *tommy, vc::CEntity *car, float *heading) {
+    bool ground = place_spawn(tommy, car, heading);
+    // The last frame's camera: the cutscene's (no drone camera yet).
+    const vc::CMatrix &m = vc::camera_matrix();
+    float cam[3] = {m.pos.x, m.pos.y, m.pos.z};
+    float target[3] = {g_spawn_pos[0], g_spawn_pos[1], g_spawn_pos[2] + 0.3f};
+    float d = distance(cam, target);
+    if (ground && d < kSceneNear && d > 0.1f) {
+        float dir[3] = {(target[0] - cam[0]) / d, (target[1] - cam[1]) / d, (target[2] - cam[2]) / d};
+        fpv_raycast_hit hit{};
+        if (!world::raycast(nullptr, cam, dir, d - 0.3f, &hit)) {
+            g_scene_pilot = vc::entity_position(tommy);
+            Log("cutscene: launch point in front of Tommy, %.1f m from the camera", d);
+            return true;
+        }
+    }
+    float f[3] = {m.forward.x, m.forward.y, m.forward.z};
+    float h = (f[0] * f[0] + f[1] * f[1] > 1e-4f) ? heading_of(m.forward) : *heading;
+    float ahead = kSceneAhead;
+    fpv_raycast_hit hit{};
+    if (world::raycast(nullptr, cam, f, kSceneAhead + 0.5f, &hit)) ahead = std::max(hit.distance - 0.5f, 0.3f);
+    float at[3] = {cam[0] + f[0] * ahead, cam[1] + f[1] * ahead, cam[2] + f[2] * ahead}, down[3] = {0, 0, -1};
+    auto ground_under = [&](const float p[3], float *z) {
+        fpv_raycast_hit g{};
+        if (!world::raycast(nullptr, p, down, kSceneDrop, &g)) return false;
+        *z = p[2] - g.distance;
+        return true;
+    };
+    // The collision there first, at once: far from Tommy it may be out, and
+    // the probe would go through the floor to whatever lies under it. His
+    // own stays wanted (the second point), as with the drone's every frame.
+    if (api.LoadSceneCollision) {
+        vc::CVector home = vc::entity_position(tommy);
+        float second[2] = {home.x, home.y};
+        api.AddCollisionNeededAtPosn(second);
+        api.LoadSceneCollision({at[0], at[1], at[2]});
+    }
+    float z = at[2];
+    ground = ground_under(at, &z);
+    g_spawn_pos[0] = at[0], g_spawn_pos[1] = at[1], g_spawn_pos[2] = z;
+    g_spawn_rot[0] = 0, g_spawn_rot[1] = 0, g_spawn_rot[2] = std::sin(h / 2), g_spawn_rot[3] = std::cos(h / 2);
+    float gz;  // on the ground under the camera, or his eyes at it
+    g_scene_pilot = {cam[0], cam[1], ground_under(cam, &gz) ? gz + kPedFeet : cam[2] - 1.7f + kPedFeet};
+    *heading = h;
+    Log("cutscene: launch point %.1f m in front of the camera at %.2f %.2f %.2f (Tommy %.1f m away)", ahead, cam[0],
+        cam[1], cam[2], d);
+    return ground;
+}
+
 void start() {
     if (!fpvapi::load()) {
         sfx::play(vc::kSoundError);
@@ -290,8 +372,9 @@ void start() {
     }
     vc::CEntity *car = api.FindPlayerVehicle();
     float h = 0;
-    bool ground = place_spawn(tommy, car, &h);
-    vc::CVector p = vc::entity_position(tommy);
+    bool in_cutscene = vc::cutscene_running();
+    bool ground = in_cutscene ? place_scene_spawn(tommy, car, &h) : place_spawn(tommy, car, &h);
+    vc::CVector p = in_cutscene ? g_scene_pilot : vc::entity_position(tommy);
 
     fpv_drone_desc desc;
     fpv.fpv_drone_desc_defaults(&desc);
@@ -307,6 +390,7 @@ void start() {
         g_drone = nullptr;
         return;
     }
+    g_in_cutscene = in_cutscene;
     fpv.fpv_world_set_raycast_callback_ex(&world::raycast_ex, nullptr);
     kamikaze::forget_detonations();
 #if defined(LIBFPV_KAMIKAZE)
@@ -327,15 +411,16 @@ void start() {
     g_pilot_key_down = false;
     fpv.fpv_set_view(libfpv_view());
     audio::start();
-    fpv.fpv_overlay_set_action(kMoveHereAction, "Move Tommy here (Y)");
+    // Not into a cutscene's set: the cutscene's Tommy isn't him.
+    if (!g_in_cutscene) fpv.fpv_overlay_set_action(kMoveHereAction, "Move Tommy here (Y)");
     sfx::play(vc::kSoundSelect);
 
     fpv_input_status st{};
     st.struct_size = sizeof st;
     fpv.fpv_input_get_status(&st);
-    Log("drone launched at %.2f %.2f %.2f heading %.1f (ground %s, %s), input %d '%s'%s", g_spawn_pos[0],
+    Log("drone launched at %.2f %.2f %.2f heading %.1f (ground %s, %s%s), input %d '%s'%s", g_spawn_pos[0],
         g_spawn_pos[1], g_spawn_pos[2], h * kRadToDeg, ground ? "hit" : "missed", car ? "in a vehicle" : "on foot",
-        int(st.source), st.device_name, st.needs_setup ? " (needs setup)" : "");
+        g_in_cutscene ? ", in a cutscene" : "", int(st.source), st.device_name, st.needs_setup ? " (needs setup)" : "");
 }
 
 void stop() {
@@ -364,6 +449,7 @@ void stop() {
     g_osd_visible = false;
     g_signal_lost = false;
     g_have_frame = false;
+    g_in_cutscene = false;
     Log("drone stopped");
 }
 
@@ -468,7 +554,7 @@ void clear_ending() {
 void respawn_drone() {
     standin::end(true);
     vc::CEntity *tommy = api.FindPlayerPed();
-    if (g_pilot_moved && tommy) {
+    if (g_pilot_moved && tommy && !g_in_cutscene) {  // a cutscene's launch point is by its camera
         bool ground = place_spawn(tommy, api.FindPlayerVehicle(), nullptr);
         Log("drone respawned at %.2f %.2f %.2f, in front of Tommy (ground %s)", g_spawn_pos[0], g_spawn_pos[1],
             g_spawn_pos[2], ground ? "hit" : "missed");
@@ -506,7 +592,7 @@ void step() {
     if (frame.sim_time < g_first_sim_time + 0.05) return;
     g_frame = frame;
     g_have_frame = true;
-    if (!g_pilot_view) standin::update(frame.position);
+    if (!g_pilot_view && !g_in_cutscene) standin::update(frame.position);
     update_pose(frame);
     update_home();
     update_pilot_position();
@@ -647,10 +733,19 @@ bool hide_hud() { return flying_view(); }
 
 bool hide_text() { return flying_view() && (g_view == View::Fpv || g_signal_lost) && !ending_cutscene(); }
 
+bool hide_borders() { return camera_on(); }
+
 const fpv_frame *frame() { return g_drone && g_have_frame ? &g_frame : nullptr; }
 
 bool drone_position(vc::CVector *out) {
-    if (!g_drone || !g_have_frame) return false;
+    if (!g_drone) return false;
+    // Before its first frame, where it starts: the collision must stay
+    // there (else, launched far from Tommy in a cutscene, it streams out
+    // around him and the drone falls through the floor).
+    if (!g_have_frame) {
+        *out = {g_spawn_pos[0], g_spawn_pos[1], g_spawn_pos[2]};
+        return true;
+    }
     *out = {g_frame.position[0], g_frame.position[1], g_frame.position[2]};
     return true;
 }
@@ -702,6 +797,11 @@ bool model_pose(ModelPose *out) {
 }
 
 void move_here() {
+    if (g_in_cutscene) {  // the cutscene's set, where Tommy has nothing to do
+        sfx::play(vc::kSoundError);
+        Log("move here: not in a cutscene");
+        return;
+    }
     float pos[3] = {g_frame.position[0], g_frame.position[1], g_frame.position[2]};
     const float *f = g_frame.camera.forward;
     float heading = (f[0] * f[0] + f[1] * f[1] > 1e-6f) ? std::atan2(-f[0], f[1]) : 0;
@@ -808,6 +908,15 @@ void tick() {
     if (vc::replay_playing()) {  // the replay takes the camera and the world
         Log("replay started, drone stopped");
         stop();
+        return;
+    }
+    // A cutscene ended (or began): the game moves on to the next scene,
+    // which it can't load well with the drone still streaming the world
+    // around itself. Recalled, as F7.
+    if (vc::cutscene_running() != g_in_cutscene) {
+        Log("cutscene %s, drone recalled", g_in_cutscene ? "over" : "started");
+        stop();
+        sfx::play(vc::kSoundBack);
         return;
     }
     vc::CEntity *tommy = api.FindPlayerPed();
