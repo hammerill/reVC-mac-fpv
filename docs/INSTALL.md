@@ -12,17 +12,29 @@ on a Mac or a PC.
 macOS** (the reVC build), normally at `/Applications/GTA Vice City.app`.
 Start it once to check that it runs.
 
-**PC:** you need GTA Vice City **version 1.0** (`gta-vc.exe`), with these
-installed in the game folder:
+**PC:** you need GTA Vice City **version 1.0** (`gta-vc.exe`). Newer
+versions (1.1, Steam) don't work: the game can fail to start with the mods
+below, or the mod stays off and its log says so. A 1.0 `gta-vc.exe` is easy
+to find online; put it in the game folder in place of yours (keep a copy of
+the old one).
 
-- an ASI loader (Ultimate ASI Loader),
-- **Mod Loader** (a `modloader` folder in the game folder),
-- **SkyGFX**, whose `rwd3d9.dll` lets the mod draw its goggles picture,
-  OSD and F8 settings. Without it the drone still flies, but none of that
-  shows.
+Then install these into the game folder, in this order:
 
-Other versions of `gta-vc.exe` (1.1, Steam) aren't supported: the mod stays
-off and its log says so.
+1. **[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)**,
+   as **`d3d8.dll`**. The releases offer many files and names; Vice City
+   needs the 32-bit (x86) loader named `d3d8.dll` (rename it if it comes as
+   `dinput8.dll`).
+2. **[Mod Loader](https://github.com/thelink2012/modloader)**: you get a
+   `modloader` folder in the game folder.
+3. **[SkyGFX](https://github.com/aap/skygfx_vc)**, which lets the mod draw
+   its goggles picture, OSD and F8 settings (without it the drone still
+   flies, but none of that shows). Copy the whole thing, not just one file:
+   - `rwd3d9.dll`,
+   - `skygfx.asi` and `skygfx.ini`,
+   - the `neo` folder.
+
+   Do **not** copy SkyGFX's own `d3d8.dll` (it would replace the ASI loader
+   from step 1) or `skygfx.dll`.
 
 ## 2. Install
 
@@ -110,8 +122,12 @@ folder (F8 > About shows where), which other libfpv games share.
   `modloader\libfpv\libfpv-VC.log`; if there is none, the ASI loader or Mod
   Loader isn't installed. If it says the exe isn't 1.0, the mod can't run
   with that version.
-- **PC: the drone flies but there is no OSD, lens or F8 window:** SkyGFX's
-  `rwd3d9.dll` is missing from the game folder.
+- **PC: the game doesn't start or crashes at startup:** check that
+  `gta-vc.exe` is version 1.0, and that `d3d8.dll` in the game folder is the
+  ASI loader, not the one from the SkyGFX download.
+- **PC: the drone flies but there is no OSD, lens or F8 window:** SkyGFX
+  isn't fully installed: the game folder needs `rwd3d9.dll`, `skygfx.asi`,
+  `skygfx.ini` and the `neo` folder.
 - **The game doesn't start:** uninstall the mod and
   [open an issue](https://github.com/hammerill/reVC-mac-fpv/issues) with the
   log attached.

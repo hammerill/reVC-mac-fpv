@@ -181,9 +181,11 @@ PC version; `src/mac/` is the macOS layer.
 ## The PC version
 
 The PC version of GTA Vice City, **1.0** (`gta-vc.exe`; other versions are
-refused, and the log says so), with an ASI loader and
-[Mod Loader](https://github.com/thelink2012/modloader). Its files go in
-`modloader\libfpv\`:
+refused, and the log says so; with newer exes the game can also fail to
+start), with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
+installed as `d3d8.dll`, [Mod Loader](https://github.com/thelink2012/modloader)
+and SkyGFX (see [docs/INSTALL.md](docs/INSTALL.md) for which of its files to
+copy). Its files go in `modloader\libfpv\`:
 
 | File | What it is |
 |---|---|
@@ -193,7 +195,9 @@ refused, and the log says so), with an ASI loader and
 
 The mod draws with Direct3D 9, through the Direct3D 9 RenderWare driver
 that SkyGFX installs (`rwd3d9.dll` in
-the game folder). With the game's own Direct3D 8 renderer the drone flies,
+the game folder, together with `skygfx.asi`, `skygfx.ini` and the `neo`
+folder; SkyGFX's own `d3d8.dll` would replace the ASI loader, so it is left
+out). With the game's own Direct3D 8 renderer the drone flies,
 but there is no lens, OSD or F8 overlay (the log says so). The video feed's
 shaders need `d3dcompiler_47.dll`, which Windows 10 and 11 have; without it
 the FPV view falls back to a plain lens and OSD.
