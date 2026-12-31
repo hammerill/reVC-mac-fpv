@@ -1,6 +1,7 @@
 // Release check without the game: loads a libfpv.dylib the way src/fpvapi.cpp
 // does and fails if any function the plugin needs is missing or the ABI
-// differs from the headers the plugin was built with.
+// differs from the headers the plugin was built with. The kamikaze functions
+// are optional (libfpv 1.13.0 on): only reported.
 //   check_libfpv path/to/libfpv.dylib
 #include <dlfcn.h>
 
@@ -36,6 +37,11 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "ABI %u, the plugin was built for %u\n", abi(), LIBFPV_ABI_VERSION);
         return 1;
     }
-    std::printf("libfpv %s, ABI %u: all %d functions present\n", version(), abi(), found);
+    int kamikaze = 0, kamikaze_total = 0;
+#define FPV_FN(name) ++kamikaze_total, kamikaze += dlsym(lib, #name) != nullptr;
+    FPV_KAMIKAZE_FUNCTIONS(FPV_FN)
+#undef FPV_FN
+    std::printf("libfpv %s, ABI %u: all %d functions present; kamikaze %s\n", version(), abi(), found,
+                kamikaze == kamikaze_total ? "available" : "missing (flies without it)");
     return 0;
 }

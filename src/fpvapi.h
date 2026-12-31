@@ -21,19 +21,21 @@ namespace fpvapi {
     X(fpv_pilot_set_support) X(fpv_pilot_get_config) X(fpv_audio_set_listener)                    \
     X(fpv_wind_defaults) X(fpv_wind_set) X(fpv_wind_set_sources) X(fpv_wind_add_blast)
 
-#if defined(LIBFPV_KAMIKAZE)
-// Only in libfpv builds with -DLIBFPV_KAMIKAZE=ON; null with any other build.
+// The kamikaze feature (libfpv 1.13.0 on, with FPV_INIT_KAMIKAZE): optional,
+// null with an older libfpv, which then flies without it.
 #define FPV_KAMIKAZE_FUNCTIONS(X)                                                                 \
-    X(fpv_kamikaze_poll_detonation) X(fpv_kamikaze_get_state) X(fpv_kamikaze_get_config)        \
+    X(fpv_kamikaze_next_detonation) X(fpv_kamikaze_get_state) X(fpv_kamikaze_get_config)        \
     X(fpv_kamikaze_set_ending_support) X(fpv_kamikaze_detonate)
-#else
-#define FPV_KAMIKAZE_FUNCTIONS(X)
-#endif
+
+// Playing the last flight without the overlay, for the autotest only: optional too.
+#define FPV_REPLAY_FUNCTIONS(X) \
+    X(fpv_replay_play) X(fpv_replay_stop) X(fpv_replay_get_state) X(fpv_replay_options_defaults) X(fpv_replay_set_options)
 
 struct Api {
 #define FPV_FN(name) decltype(&::name) name = nullptr;
     FPV_FUNCTIONS(FPV_FN)
     FPV_KAMIKAZE_FUNCTIONS(FPV_FN)
+    FPV_REPLAY_FUNCTIONS(FPV_FN)
 #undef FPV_FN
 };
 
@@ -43,7 +45,7 @@ extern Api fpv;
 bool load();
 bool loaded();
 
-// The loaded libfpv carries a warhead.
+// The mod asked libfpv for its warhead (REVC_FPV_KAMIKAZE) and libfpv has it.
 bool kamikaze();
 
 // The stand-in's own distances (metres), before the player changes them in F8 > Fly > Pilot.

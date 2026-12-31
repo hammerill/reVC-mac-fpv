@@ -1,6 +1,6 @@
 # Install GTA Vice City FPV
 
-Fly an FPV drone through Vice City with your own radio, gamepad or keyboard,
+Fly an FPV drone through Vice City with a radio, gamepad or keyboard,
 on a Mac or a PC.
 
 - **Mac:** [Download libfpv-reVC.zip](https://github.com/hammerill/reVC-mac-fpv/releases/latest/download/libfpv-reVC.zip)

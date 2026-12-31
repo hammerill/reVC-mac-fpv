@@ -49,7 +49,7 @@ int to_fpv(int key) {
 }
 
 // The keyboard fallback's sticks and switches (libfpv: W/S throttle, A/D yaw,
-// arrows pitch and roll, Enter arms, T turtle, B beeper; kamikaze builds: K
+// arrows pitch and roll, Enter arms, T turtle, B beeper; with the warhead: K
 // bomb arm, X explode). In the pilot view they walk and drive Tommy.
 bool flight_key(int key) {
     switch (key) {

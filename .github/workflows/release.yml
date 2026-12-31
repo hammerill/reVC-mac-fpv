@@ -57,7 +57,7 @@ jobs:
 
       - name: Build the mod
         env:
-          REVC_FPV_VERSION: build-${{ github.run_number }}  # F8 > About shows it with the commit
+          REVC_FPV_BUILD_NUMBER: ${{ github.run_number }}  # F8 > About: build-<n> and the commit
         run: |
           cmake -S reVC-fpv -B reVC-fpv/build \
             -DCMAKE_BUILD_TYPE=Release -DREVC_FPV_KAMIKAZE=OFF \
@@ -114,8 +114,7 @@ jobs:
 
       - name: Build the mod
         env:
-          REVC_FPV_VERSION: build-${{ github.run_number }}  # F8 > About shows it with the commit
-          REVC_FPV_BUILD_NUMBER: ${{ github.run_number }}   # the binaries' FILEVERSION
+          REVC_FPV_BUILD_NUMBER: ${{ github.run_number }}  # F8 > About: build-<n> and the commit; the binaries' FILEVERSION
         run: |
           cmake -S reVC-fpv -B reVC-fpv/build/win32 \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/reVC-fpv/cmake/mingw-w64-i686.cmake" \

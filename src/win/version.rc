@@ -2,11 +2,11 @@
 // "Version info in the binaries"). loader.rc and core.rc define the file's
 // description and name, then include this.
 #include <winver.h>
-#include "build_info.h" /* REVC_FPV_BUILD, REVC_FPV_VERSION_NUMBERS */
+#include "build_info.h" /* REVC_FPV_BUILD, REVC_FPV_BUILD_NUMBER */
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     REVC_FPV_VERSION_NUMBERS
-PRODUCTVERSION  REVC_FPV_VERSION_NUMBERS
+FILEVERSION     REVC_FPV_BUILD_NUMBER, 0, 0, 0
+PRODUCTVERSION  REVC_FPV_BUILD_NUMBER, 0, 0, 0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32

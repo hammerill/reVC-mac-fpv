@@ -56,7 +56,7 @@ void forget_detonations() {
 bool poll(fpv_detonation *out) {
     if (!fpvapi::kamikaze()) return false;
     out->struct_size = sizeof *out;
-    return fpv.fpv_kamikaze_poll_detonation(out) != 0;
+    return fpv.fpv_kamikaze_next_detonation(out) != 0;
 }
 
 void explode(const fpv_detonation &d) {

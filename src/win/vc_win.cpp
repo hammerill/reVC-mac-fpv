@@ -186,10 +186,12 @@ bool init(std::string &error) {
     at(api.CloudsColourTop, 0xA0D8AC);
     at(api.CloudsColourBottom, 0x97F280);
     at(api.currArea, 0x978810);
+    at(api.IsPlayerOnAMission, 0x44FE30);
     at(api.RsGlobal, 0x9B48D8);
     at(api.UserPause, 0xA10B36);
     at(api.CodePause, 0xA10B76);
     at(api.TimeInMilliseconds, 0x974B2C);
+    at(api.TimeScale, 0x97F264);
     at(api.ReplayMode, 0xA10AF6);
     at(api.CutsceneRunning, 0xA10AB2);
     at(api.AmbientRed, 0x978D18);

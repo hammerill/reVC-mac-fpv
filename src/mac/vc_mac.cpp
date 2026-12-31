@@ -24,6 +24,8 @@ constexpr OffsetCheck kChecks[] = {
     {"_ZN4CPed20CalculateNewVelocityEv", 0x38, 0xbd444e60},   // ldr s0, [x19, #0x44c]: m_fHealth
     {"_ZN4CPed20CalculateNewVelocityEv", 0x50, 0xbd446e60},   // ldr s0, [x19, #0x46c]: m_fRotationCur
     {"_ZN4CPed20CalculateNewVelocityEv", 0xdc, 0xbd447261},   // ldr s1, [x19, #0x470]: m_fRotationDest
+    {"_ZN4CPed14IsPedInControlEv", 0xc, 0xf940c408},          // ldr x8, [x0, #0x188]: the ped flags
+    {"_ZN4CPed14IsPedInControlEv", 0x10, 0xf275051f},         // tst x8, #0x1800: bIsInTheAir, bIsLanding
     {"_Z15FindPlayerCoorsv", 0x5c, 0x9100e128},               // add x8, x9, #0x38: entity matrix position
     {"_Z8SpawnCari", 0x244, 0x9278e929},                      // CEntity::m_type / m_status bits
     {"_Z16RwCameraGetFramePKN2rw6CameraE", 0x0, 0xf9400400},  // ldr x0, [x0, #0x8]
@@ -159,10 +161,12 @@ bool init(std::string &error) {
     R(CloudsColourTop, "_ZN7CClouds12ms_colourTopE");
     R(CloudsColourBottom, "_ZN7CClouds15ms_colourBottomE");
     R(currArea, "_ZN5CGame8currAreaE");
+    R(IsPlayerOnAMission, "_ZN11CTheScripts18IsPlayerOnAMissionEv");
     R(RsGlobal, "RsGlobal");
     R(UserPause, "_ZN6CTimer11m_UserPauseE");
     R(CodePause, "_ZN6CTimer11m_CodePauseE");
     R(TimeInMilliseconds, "_ZN6CTimer22m_snTimeInMillisecondsE");
+    api.TimeScale = static_cast<float *>(dlsym(RTLD_MAIN_ONLY, "_ZN6CTimer13ms_fTimeScaleE"));
     R(ReplayMode, "_ZN7CReplay4ModeE");
     // Only for flights in cutscenes (the bars, the launch point, the recall
     // at their end): not required, so a build without them still flies.

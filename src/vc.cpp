@@ -4,6 +4,7 @@
 
 #include <cmath>
 
+#include "log.h"
 #include "vc_offsets.h"
 
 namespace vc {
@@ -71,6 +72,14 @@ uint16_t &anim_flags(void *association) { return field<uint16_t>(association, of
 
 float &ped_health(CEntity *ped) { return field<float>(ped, off::PedHealth); }
 
+// Bit 11 of the flags: only its byte is touched.
+bool ped_in_air(CEntity *ped) { return field<uint8_t>(ped, off::PedFlags + 1) & 0x08; }
+
+void set_ped_in_air(CEntity *ped, bool on) {
+    uint8_t &b = field<uint8_t>(ped, off::PedFlags + 1);
+    b = on ? uint8_t(b | 0x08) : uint8_t(b & ~0x08);
+}
+
 float &ped_rotation(CEntity *ped) { return field<float>(ped, off::PedRotationCur); }
 
 uint16_t &pad_disabled_controls() { return field<uint16_t>(api.Pads, off::PadDisablePlayerControls); }
@@ -136,6 +145,25 @@ CVector aim_point(CEntity *ped) {
 bool paused() { return *api.UserPause || *api.CodePause; }
 
 bool replay_playing() { return *api.ReplayMode == 1; }
+
+void hold_world(bool hold) {
+    static bool held = false;
+    static float saved = 1.0f;
+    if (!api.TimeScale || hold == held) return;
+    if (hold) {
+        float scale = *api.TimeScale;
+        if (!(scale >= 0.05f && scale <= 10.0f)) {  // not the time scale we know: leave it alone
+            Log("vc: time scale reads %g, the world isn't held for the replay", double(scale));
+            return;
+        }
+        saved = scale;
+        *api.TimeScale = 0.0f;
+    } else {
+        *api.TimeScale = saved;
+    }
+    held = hold;
+    Log("vc: world %s", hold ? "held for a replay" : "going again");
+}
 
 bool cutscene_running() { return api.CutsceneRunning && *api.CutsceneRunning; }
 

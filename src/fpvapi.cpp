@@ -15,6 +15,11 @@
 #include "log.h"
 #include "paths.h"
 
+// CMake's REVC_FPV_KAMIKAZE option: whether to ask libfpv for its warhead.
+#ifndef REVC_FPV_KAMIKAZE
+#define REVC_FPV_KAMIKAZE 0
+#endif
+
 namespace fpvapi {
 
 Api fpv;
@@ -71,14 +76,9 @@ fpv_pilot_config pilot_config() {
     return pc;
 }
 
-bool kamikaze() {
-#if defined(LIBFPV_KAMIKAZE)
-    return g_loaded && fpv.fpv_kamikaze_poll_detonation && fpv.fpv_kamikaze_get_state && fpv.fpv_kamikaze_get_config &&
-           fpv.fpv_kamikaze_detonate;
-#else
-    return false;
-#endif
-}
+bool g_kamikaze = false;  // libfpv was initialised with FPV_INIT_KAMIKAZE
+
+bool kamikaze() { return g_loaded && g_kamikaze; }
 
 bool load() {
     if (g_loaded) return true;
@@ -118,26 +118,19 @@ bool load() {
         Log("%s has ABI %u, this plugin was built for %u", lib_name, fpv.fpv_abi_version(), LIBFPV_ABI_VERSION);
         return false;
     }
-    // libfpv.h lays fpv_frame out differently with LIBFPV_KAMIKAZE (12 radio
-    // channels instead of 10), and the ABI version is the same for both: a
-    // libfpv of the other kind would fill the frame 8 bytes off from where the
-    // plugin reads it (wind, impacts, the video feed). Refuse it instead
-    // (libfpv docs/INTEGRATION.md "Build the game for the same kind of libfpv").
-    bool lib_kamikaze = symbol("fpv_kamikaze_poll_detonation") != nullptr;
-#if defined(LIBFPV_KAMIKAZE)
-    const bool mod_kamikaze = true;
-#else
-    const bool mod_kamikaze = false;
-#endif
-    if (lib_kamikaze != mod_kamikaze) {
-        Log("%s is a %s build but this plugin was built for a %s one: not loaded (build it with "
-            "-DREVC_FPV_KAMIKAZE=%s)",
-            lib_name, lib_kamikaze ? "kamikaze" : "plain", mod_kamikaze ? "kamikaze" : "plain", lib_kamikaze ? "ON" : "OFF");
-        return false;
-    }
+    // The warhead, when this build asks for it (REVC_FPV_KAMIKAZE): every
+    // libfpv from 1.13.0 has it, off unless the game passes FPV_INIT_KAMIKAZE.
+    // An older one lacks these exports and flies without it.
 #define FPV_FN(name) fpv.name = reinterpret_cast<decltype(fpv.name)>(symbol(#name));
     FPV_KAMIKAZE_FUNCTIONS(FPV_FN)
+    FPV_REPLAY_FUNCTIONS(FPV_FN)
 #undef FPV_FN
+    bool want_kamikaze = REVC_FPV_KAMIKAZE != 0;
+    bool has_kamikaze = true;
+#define FPV_FN(name) has_kamikaze = has_kamikaze && fpv.name;
+    FPV_KAMIKAZE_FUNCTIONS(FPV_FN)
+#undef FPV_FN
+    if (want_kamikaze && !has_kamikaze) Log("%s has no kamikaze feature (older than 1.13.0): flying without it", lib_name);
 
     std::string data_dir = pick_data_dir();
     fpv_global_config cfg;
@@ -161,6 +154,7 @@ bool load() {
     // game's context is OpenGL 3.2+ core): F8 > Camera offers its effects.
     cfg.flags |= FPV_INIT_VIDEO_FEED;
 #endif
+    if (want_kamikaze && has_kamikaze) cfg.flags |= FPV_INIT_KAMIKAZE;
     // F8 > About names the mod and its build next to libfpv's, for bug
     // reports. The short name is also the recordings folder,
     // <data_dir>/recordings/<host_name>, the same on both platforms: their
@@ -183,6 +177,7 @@ bool load() {
     fpv_material rough{0.2f, 0.6f, 0}, paint{0.2f, 0.5f, 0};
     fpv.fpv_material_set(kMaterialRough, &rough);
     fpv.fpv_material_set(kMaterialVehicle, &paint);
+    g_kamikaze = want_kamikaze && has_kamikaze;
     g_failed = false;
     g_loaded = true;
     Log("libfpv %s initialised%s, data in %s", fpv.fpv_version_string(), kamikaze() ? " (warhead)" : "",

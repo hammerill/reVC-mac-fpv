@@ -47,7 +47,9 @@ install_dylib() {  # source, name in Frameworks
     cp "$1" "$FRAMEWORKS/$name"
     # A downloaded copy carries a quarantine flag that would stop it from loading.
     xattr -d com.apple.quarantine "$FRAMEWORKS/$name" 2>/dev/null || true
-    codesign --force --sign - "$FRAMEWORKS/$name" >/dev/null 2>&1 || true
+    # The linker already signs arm64 builds (ad hoc); sign only one that isn't,
+    # so the installed file stays byte for byte the one built.
+    codesign -v "$FRAMEWORKS/$name" >/dev/null 2>&1 || codesign --force --sign - "$FRAMEWORKS/$name" >/dev/null 2>&1 || true
 }
 # Versions before the libfpv labelling were reVC-fpv.dylib, with a log and
 # test folder of their own: the game must not load both.

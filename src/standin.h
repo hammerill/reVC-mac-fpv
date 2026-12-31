@@ -3,7 +3,7 @@
 // with it, hidden, frozen, collision-less and unhurtable, so pickups, the
 // doors of interiors (script triggers on the player), peds, police, traffic,
 // population and streaming all see "Tommy" right where the quad is. Back
-// close to his spot, he goes home. In a vehicle he stays put and only the
+// close to his spot, he goes home. Mission markers don't react to the drone. In a vehicle he stays put and only the
 // FindPlayer* queries follow the drone. He still shows at his spot
 // (pilot.cpp: moved home for the render passes).
 #pragma once

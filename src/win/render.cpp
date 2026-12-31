@@ -34,7 +34,9 @@ struct Texture {
     IDirect3DTexture9 *tex = nullptr;
     uint32_t revision = 0;
 };
-Texture g_textures[3];  // indexed by FPV_TEXTURE_* (1 overlay font, 2 OSD font)
+// indexed by FPV_TEXTURE_* (1 overlay font, 2 OSD font, 3 HD OSD font)
+Texture g_textures[FPV_TEXTURE_OSD_FONT_HD + 1];
+bool g_asked_hd_font = false;
 std::vector<Vertex> g_vertices;
 LARGE_INTEGER g_last;
 std::atomic<float> g_aspect{4.0f / 3.0f};
@@ -54,7 +56,7 @@ IDirect3DTexture9 *g_static = nullptr;
 uint32_t g_noise_seed = 0x2545f491u;
 
 IDirect3DTexture9 *texture(IDirect3DDevice9 *dev, uint64_t id) {
-    if (id >= 3) return nullptr;
+    if (id >= sizeof g_textures / sizeof g_textures[0]) return nullptr;
     fpv_texture t{};
     if (fpv.fpv_texture_get(id, &t) != FPV_OK || !t.rgba) return nullptr;
     Texture &slot = g_textures[id];
@@ -147,6 +149,11 @@ void draw(IDirect3DDevice9 *dev, const fpv_draw_data &dd, float sx = 1, float sy
             if (clip.right <= clip.left || clip.bottom <= clip.top) continue;
             dev->SetScissorRect(&clip);
             dev->SetTexture(0, texture(dev, cmd.texture_id));
+            // The analog OSD font is pixel art: kept crisp. The HD one (and
+            // the overlay's) is smooth.
+            D3DTEXTUREFILTERTYPE filter = cmd.texture_id == FPV_TEXTURE_OSD_FONT ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+            dev->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
+            dev->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
             dev->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, list.vertex_count - cmd.vertex_offset,
                                         cmd.index_count / 3, list.indices + cmd.index_offset, D3DFMT_INDEX32,
                                         g_vertices.data() + cmd.vertex_offset, sizeof(Vertex));
@@ -404,6 +411,13 @@ void frame(IDirect3DDevice9 *dev, bool in_game) {
     g_last = now;
 
     fpv.fpv_overlay_set_display(w, h, h > 1080.0f ? h / 1080.0f : 1.0f);
+    // Once: libfpv draws an HD VTX's OSD in its HD font (id 3) only after the
+    // host asked for it (libfpv docs/INTEGRATION.md "The HD OSD").
+    if (!g_asked_hd_font) {
+        fpv_texture hd{};
+        fpv.fpv_texture_get(FPV_TEXTURE_OSD_FONT_HD, &hd);
+        g_asked_hd_font = true;
+    }
 
     static fpv_frame snapshot;
     const fpv_draw_data *osd = nullptr;

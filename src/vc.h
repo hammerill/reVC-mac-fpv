@@ -148,6 +148,7 @@ struct Api {
     void (*ScanSectorList_Priority)(void *list);  // only compared with
     void (*DrawAnyRect)(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
                         const CRGBA &c1, const CRGBA &c2, const CRGBA &c3, const CRGBA &c4);
+    bool (*IsPlayerOnAMission)();
     void (*WorldAdd)(CEntity *);
     void (*WorldRemove)(CEntity *);
     void(VC_THISCALL *MatrixUpdateRW)(CMatrix *matrix);  // an entity's matrix to its RwFrame
@@ -197,6 +198,7 @@ struct Api {
     uint8_t *RsGlobal;
     bool *UserPause;
     bool *CodePause;
+    float *TimeScale;  // CTimer::ms_fTimeScale; optional (null: replays don't hold the world)
     uint32_t *TimeInMilliseconds;
     uint8_t *ReplayMode;
     bool *CutsceneRunning;     // CCutsceneMgr::ms_running (null if the macOS build lacks it)
@@ -228,6 +230,9 @@ void set_flag(CEntity *e, uint64_t flag, bool on);
 CVector &move_speed(CEntity *physical);
 CVector &turn_speed(CEntity *physical);
 float &ped_health(CEntity *ped);
+// CPed::bIsInTheAir: while set, CPed::IsPedInControl is false.
+bool ped_in_air(CEntity *ped);
+void set_ped_in_air(CEntity *ped, bool on);
 float &ped_rotation(CEntity *ped);  // m_fRotationCur, followed by m_fRotationDest
 // CAnimBlendAssociation
 float &anim_blend_delta(void *association);
@@ -264,6 +269,9 @@ constexpr uint8_t kSurfaceWater = 19;
 
 bool paused();          // pause menu or code pause
 bool replay_playing();
+// libfpv replays: holds the game's world still (its slow motion at 0: the game
+// keeps a hundredth of a step per frame), or lets it go again.
+void hold_world(bool hold);
 bool cutscene_running();  // a cutscene (CCutsceneMgr) plays
 
 // Moves the player (or their vehicle) through the entity's own Teleport.

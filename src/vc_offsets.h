@@ -15,6 +15,7 @@ namespace off {
 constexpr size_t CameraMatrix = 0x00;
 constexpr size_t EntityMatrix = 0x04;
 constexpr size_t EntityType = 0x50;  // low 3 bits: type, high 5: status
+constexpr size_t PedFlags = 0x14C;  // bIsStanding is bit 0
 constexpr size_t PedHealth = 0x354;
 constexpr size_t PedRotationCur = 0x374;  // m_fRotationDest follows
 constexpr size_t PadDisablePlayerControls = 0xF0;
@@ -43,6 +44,7 @@ constexpr int TeleportSlot = 11;  // CEntity's vtable
 constexpr size_t CameraMatrix = 0x00;  // CPlaceable has no vtable: its CMatrix comes first
 constexpr size_t EntityMatrix = 0x08;
 constexpr size_t EntityType = 0x60;    // low 3 bits: type, high 5: status
+constexpr size_t PedFlags = 0x188;  // bIsStanding is bit 0
 constexpr size_t PedHealth = 0x44C;
 constexpr size_t PedRotationCur = 0x46C;  // m_fRotationDest follows
 constexpr size_t PadDisablePlayerControls = 0xF0;

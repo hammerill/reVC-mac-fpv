@@ -2,7 +2,7 @@
 
 <p><img src="revc-mac-fpv.gif" alt="reVC FPV" width=512></p>
 
-Fly an FPV drone through Vice City with your own radio, on a Mac or a PC. Press F7
+Fly an FPV drone through Vice City with a radio, gamepad or keyboard, on a Mac or a PC. Press F7
 and Tommy launches a quad from the ground in front of him. It is simulated
 by [libfpv](https://github.com/hammerill/libfpv), which runs real Betaflight
 firmware, so rates, angle mode, air mode, arming and turtle mode behave as
@@ -22,7 +22,8 @@ mod; see [The PC version](#the-pc-version). PC support is new.
   roll), chase and line of sight from where Tommy stands. The chase and line
   of sight views show a small 5" quad.
 - **Betaflight OSD** in the FPV view: battery, cell voltage, current, flight
-  timer and mode. The GPS elements work too; home is Tommy.
+  timer and mode. The GPS elements work too; home is Tommy. A quad with an HD
+  VTX shows the HD OSD, in the goggles' own font.
 - **Collides with the world**: buildings, the ground, cars, peds and props,
   through the game's own line-of-sight test.
 - **Crash effects**: a fast hit hurts a ped (as if Tommy rammed them), dents
@@ -32,7 +33,8 @@ mod; see [The PC version](#the-pc-version). PC support is new.
   the pilot, radio in hand.
 - **The world treats the drone as Tommy**: a few metres out, Tommy goes along
   with it, unseen and unhurt, so the drone picks up pickups, flies through
-  doors into interiors, and draws the police. He still shows at his spot and
+  doors into interiors, and draws the police. Mission markers ignore the
+  drone: missions start only for Tommy himself. He still shows at his spot and
   goes back there when the drone returns or the flight ends.
 - **Motor sound** from libfpv's synthesizer.
 - **Clean view**: nothing of the game's own UI over the goggles' picture
@@ -54,6 +56,8 @@ mod; see [The PC version](#the-pc-version). PC support is new.
   something can't be done, and a collision sound on impacts from 3 m/s.
 - **Move Tommy here**: ends the flight with Tommy (and his vehicle) under
   the drone, facing the way it faced.
+- **Replays**: F8 > Replay plays your flights back, through the goggles, the
+  chase and line of sight views or a free camera, while the city holds still.
 
 ## Controls
 
@@ -117,16 +121,16 @@ before; the installer removes that one.)
 CMake 3.24 or newer and the Xcode command line tools.
 
 ```sh
-# libfpv (from the libfpv checkout)
-cmake -S . -B build/mac -DLIBFPV_BUILD_TESTS=OFF -DLIBFPV_BUILD_EXAMPLES=OFF
-cmake --build build/mac -j
-
-# this mod
-cmake -S . -B build -DLIBFPV_DIR=~/Projects/libfpv
-./deploy.sh   # builds and installs with ~/Projects/libfpv/build/mac/libfpv.dylib
+./build.sh     # builds libfpv (~/Projects/libfpv/build/mac) and the plugin (build/)
+./deploy.sh    # builds, installs both into the game and checks the copies
+./package.sh   # the release ZIP, as CI makes it (dist/libfpv-reVC.zip)
 ```
 
-Restart the game after `./deploy.sh`: the dylibs are loaded once, at launch.
+`LIBFPV_DIR` picks another libfpv checkout and `LIBFPV_BUILD` another build
+of it; each script's header lists its variables. The scripts refuse a libfpv
+build that isn't the checkout's version, so the plugin and libfpv always
+match. Restart the game after `./deploy.sh`: the dylibs are loaded once, at
+launch.
 The build doesn't need the game: it links against a GLFW stub with the
 game's install name (`cmake/glfw_stub.c`).
 
@@ -208,15 +212,15 @@ shared folder, as on the Mac.
 Building, from Linux or WSL with MinGW-w64 (`i686-w64-mingw32-g++-posix`):
 
 ```sh
-# libfpv (from the libfpv checkout)
-cmake -S . -B build/win32 -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-i686.cmake
-cmake --build build/win32 -j
-
-# this mod: builds and copies it into the game's modloader folder
+./build.sh --win     # libfpv (~/Projects/libfpv/build/win32) and the mod (build/win32)
+# builds, then copies both into the game's modloader folder and checks them
 GAME="/mnt/d/Games/Grand Theft Auto - Vice City" ./deploy-win.sh
+./package.sh --win   # the release ZIP (dist/libfpv-VC.zip)
 ```
 
-A running game reloads a new `libfpv-VC.core.dll` within a second.
+A running game reloads a new `libfpv-VC.core.dll` within a second. The
+loader and `libfpv.dll` it holds are moved aside into `libfpv-old/` in the
+game folder and replaced; the next start loads the new ones.
 
 How it differs from the Mac:
 
@@ -245,7 +249,7 @@ How it differs from the Mac:
 In `Contents/Resources/libfpv/` (on the PC: `modloader\libfpv\`, and
 screenshots are `.bmp`): `autotest.txt` starts a scripted flight
 (launch, arm, climb, forward, a screenshot per camera, land) once a game is
-loaded; `shot.txt` saves the next frame to `shots/<time>.ppm`; `keys.txt`
+loaded, or, reading `replay`, plays the last flight in every view; `shot.txt` saves the next frame to `shots/<time>.ppm`; `keys.txt`
 presses keys (`down enter wait f7`...). Each file is deleted once used.
 
 ## Credits

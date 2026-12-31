@@ -32,15 +32,14 @@ constexpr float kNearClip = 0.2f;           // with clear space in front of the 
 constexpr float kMinNearClip = 0.02f;       // when the lens almost touches something
 constexpr float kWidestAspect = 2.4f;       // frustum probes cover up to 21:9
 constexpr float kPedFeet = 1.0f;            // a ped's position is this far above his feet
+constexpr float kEarHeight = 1.6f;          // the pilot's ears above his feet
 // Launched in a cutscene: Tommy's launch point if the cutscene's camera is
 // this close and sees it, else this far in front of the camera.
 constexpr float kSceneNear = 30.0f;
 constexpr float kSceneAhead = 3.0f;
 constexpr float kSceneDrop = 50.0f;  // ground searched this far under that point
-#if defined(LIBFPV_KAMIKAZE)
 constexpr float kCutsceneDistance = 14.0f;  // blast camera back from the blast, horizontally
 constexpr float kCutsceneHeight = 5.0f;     // and up
-#endif
 
 enum class View { Fpv, Chase, Los, Count };
 constexpr uint32_t kMoveHereAction = 1;  // F8 > Fly button id
@@ -62,12 +61,20 @@ float g_spawn_rot[4];
 // interiors are elsewhere on the map), and Tommy neither stands in nor poses.
 bool g_in_cutscene = false;
 vc::CVector g_scene_pilot{};  // that pilot, as a ped's position (feet + kPedFeet)
+float g_scene_heading = 0;    // and the way he faces: where the cutscene's camera looked at the launch
 std::chrono::steady_clock::time_point g_last_step;
 double g_first_sim_time = -1;  // sim clock at the first frame of this flight
 fpv_frame g_frame{};
 bool g_have_frame = false;     // g_frame is from this flight
 bool g_osd_visible = false;
 bool g_signal_lost = false;
+// A libfpv replay plays (F8 > Replay: FPV_DRONE_REPLAY): the frames are a
+// recording, the game's world is held still. Started from the pilot view, it
+// goes back there at the end.
+bool g_replay = false;
+bool g_replay_from_pilot = false;
+bool g_waiting_for_ground = false;  // FPV_DRONE_WAITING_FOR_GROUND, for the log
+float g_live_pos[3];                // the live drone's last position (not a replay's)
 
 // The camera the game shows this frame.
 struct Shot {
@@ -85,7 +92,6 @@ Shot g_shot;
 float g_fov_scale = 0.75f;
 float g_fov_passed = 0;  // what we gave SetFOV this frame, degrees
 
-#if defined(LIBFPV_KAMIKAZE)
 // After the warhead went off: static in the goggles or an outside shot of the
 // blast for a while (F8 > Kamikaze), then a respawn, back to Tommy, or
 // nothing. Timed with the game's clock, so the pause menu pauses it too.
@@ -99,23 +105,10 @@ struct Ending {
     View view_before = View::Fpv;
 };
 Ending g_ending;
-#endif
 
-bool ending_on() {
-#if defined(LIBFPV_KAMIKAZE)
-    return g_ending.on;
-#else
-    return false;
-#endif
-}
+bool ending_on() { return g_ending.on; }
 
-bool ending_cutscene() {
-#if defined(LIBFPV_KAMIKAZE)
-    return g_ending.on && g_ending.cutscene;
-#else
-    return false;
-#endif
-}
+bool ending_cutscene() { return g_ending.on && g_ending.cutscene; }
 
 // Tommy can't move while we fly, or while the overlay takes the keyboard. We
 // own one bit of CPad::DisablePlayerControls; scripts' own bits are untouched.
@@ -228,15 +221,11 @@ fpv_view libfpv_view() {
     return g_view == View::Chase ? FPV_VIEW_CHASE : g_view == View::Los ? FPV_VIEW_LOS : FPV_VIEW_FPV;
 }
 
-// The game camera as libfpv's listener in the pilot view, so the drone pans
-// to where it is on screen. Rotation: right/forward/up as a quaternion.
-void update_listener() {
-    const vc::CMatrix &m = vc::camera_matrix();
-    // the game's camera "right" is screen left (see apply_shot)
-    float r[3] = {-m.right.x, -m.right.y, -m.right.z}, f[3] = {m.forward.x, m.forward.y, m.forward.z},
-          u[3] = {m.up.x, m.up.y, m.up.z};
+// A rotation {x, y, z, w} taking the host's right / forward / up (east,
+// north, up) to these world axes, as libfpv's rotations do.
+void basis_rotation(const float r[3], const float f[3], const float u[3], float q[4]) {
     float m00 = r[0], m01 = f[0], m02 = u[0], m10 = r[1], m11 = f[1], m12 = u[1], m20 = r[2], m21 = f[2], m22 = u[2];
-    float q[4], tr = m00 + m11 + m22;
+    float tr = m00 + m11 + m22;
     if (tr > 0) {
         float k = std::sqrt(tr + 1.0f) * 2;
         q[3] = 0.25f * k, q[0] = (m21 - m12) / k, q[1] = (m02 - m20) / k, q[2] = (m10 - m01) / k;
@@ -250,20 +239,71 @@ void update_listener() {
         float k = std::sqrt(1.0f + m22 - m00 - m11) * 2;
         q[3] = (m10 - m01) / k, q[0] = (m02 + m20) / k, q[1] = (m12 + m21) / k, q[2] = 0.25f * k;
     }
-    float pos[3] = {m.pos.x, m.pos.y, m.pos.z};
-    fpv.fpv_audio_set_listener(pos, q);
 }
 
-// Heard from the pilot (FPV_DRONE_HEARD_FROM_PILOT): the game's own sounds
-// too, from the pilot's head facing the drone. Not in the pilot view, whose
-// game camera is already on Tommy.
-void update_ear() {
-    if (!g_drone || !g_have_frame || !(g_frame.flags & FPV_DRONE_HEARD_FROM_PILOT) || g_pilot_view) {
+// The pilot's ear in the FPV and chase views (libfpv docs/INTEGRATION.md
+// "Audio"): Tommy's head at his spot (also while he stands in at the drone),
+// facing the way his body faces, or his vehicle, level. Not the game camera,
+// which is the drone's; the pilot's pose doesn't turn him. In a cutscene
+// flight, the pilot by the cutscene's camera, facing where it looked at the
+// launch.
+bool pilot_ear(float pos[3], float forward[3]) {
+    vc::CVector p;
+    float fx, fy;
+    if (g_in_cutscene) {
+        p = g_scene_pilot;
+        fx = -std::sin(g_scene_heading), fy = std::cos(g_scene_heading);
+    } else {
+        vc::CEntity *tommy = api.FindPlayerPed();
+        if (!tommy) return false;
+        vc::CEntity *car = api.FindPlayerVehicle();
+        p = standin::home();
+        const vc::CMatrix &m = *vc::entity_matrix(car ? car : tommy);
+        fx = m.forward.x, fy = m.forward.y;
+    }
+    float len = std::sqrt(fx * fx + fy * fy);
+    if (!(len > 1e-4f)) fx = 0, fy = 1, len = 1;
+    pos[0] = p.x, pos[1] = p.y, pos[2] = p.z - kPedFeet + kEarHeight;
+    forward[0] = fx / len, forward[1] = fy / len, forward[2] = 0;
+    return true;
+}
+
+// Every frame: libfpv's ear for the drone, and the game's own listener while
+// the drone is heard from the pilot (FPV_DRONE_HEARD_FROM_PILOT), so the
+// game's sounds and the drone are on the same sides.
+// - Pilot view: the game camera (on Tommy) for libfpv; the game hears from
+//   there already.
+// - FPV and chase: Tommy's head (pilot_ear) for both.
+// - LOS: libfpv hears from its own LOS camera, the pilot's eyes, which is
+//   the game camera too.
+// - A replay's free camera: libfpv hears from it; left alone.
+void update_listeners() {
+    fpv_view view = libfpv_view();
+    bool free_camera = g_have_frame && g_frame.camera_kind == FPV_CAMERA_FREE;
+    if (view == FPV_VIEW_PILOT) {
+        const vc::CMatrix &m = vc::camera_matrix();
+        // the game's camera "right" is screen left (see apply_shot)
+        float r[3] = {-m.right.x, -m.right.y, -m.right.z}, f[3] = {m.forward.x, m.forward.y, m.forward.z},
+              u[3] = {m.up.x, m.up.y, m.up.z}, q[4];
+        basis_rotation(r, f, u, q);
+        float pos[3] = {m.pos.x, m.pos.y, m.pos.z};
+        fpv.fpv_audio_set_listener(pos, q);
         ear::clear();
         return;
     }
-    const fpv_camera &c = g_frame.los_camera;
-    ear::set(c.position, c.forward, c.up);
+    float pos[3], f[3];
+    if (free_camera || !pilot_ear(pos, f)) {
+        ear::clear();
+        return;
+    }
+    float u[3] = {0, 0, 1}, r[3] = {f[1], -f[0], 0}, q[4];  // right = forward x up
+    basis_rotation(r, f, u, q);
+    fpv.fpv_audio_set_listener(pos, q);
+    bool heard_from_pilot = g_drone && g_have_frame && (g_frame.flags & FPV_DRONE_HEARD_FROM_PILOT);
+    if (heard_from_pilot && (view == FPV_VIEW_FPV || view == FPV_VIEW_CHASE))
+        ear::set(pos, f, u);
+    else
+        ear::clear();
 }
 
 // The pilot's pose while the drone is flown from its views and the radio is
@@ -391,11 +431,10 @@ void start() {
         return;
     }
     g_in_cutscene = in_cutscene;
+    g_scene_heading = h;
     fpv.fpv_world_set_raycast_callback_ex(&world::raycast_ex, nullptr);
     kamikaze::forget_detonations();
-#if defined(LIBFPV_KAMIKAZE)
     g_ending = Ending{};
-#endif
     update_home();
     wind::reset();
     damage::reset();
@@ -409,6 +448,8 @@ void start() {
     g_pilot_view = false;
     g_pilot_moved = false;
     g_pilot_key_down = false;
+    g_replay = g_replay_from_pilot = g_waiting_for_ground = false;
+    for (int i = 0; i < 3; ++i) g_live_pos[i] = g_spawn_pos[i];
     fpv.fpv_set_view(libfpv_view());
     audio::start();
     // Not into a cutscene's set: the cutscene's Tommy isn't him.
@@ -432,7 +473,9 @@ void stop() {
     hold_player(false);
     ear::clear();
     damage::reset();
-    if (g_pilot_view) fpv.fpv_audio_set_listener(nullptr, nullptr);
+    fpv.fpv_audio_set_listener(nullptr, nullptr);
+    vc::hold_world(false);
+    g_replay = g_replay_from_pilot = g_waiting_for_ground = false;
     g_pilot_view = false;
     if (g_drone) {
         fpv.fpv_world_set_raycast_callback_ex(nullptr, nullptr);
@@ -443,9 +486,7 @@ void stop() {
         g_drone = nullptr;
     }
     fpv.fpv_set_view(FPV_VIEW_FPV);
-#if defined(LIBFPV_KAMIKAZE)
     g_ending = Ending{};
-#endif
     g_osd_visible = false;
     g_signal_lost = false;
     g_have_frame = false;
@@ -453,7 +494,6 @@ void stop() {
     Log("drone stopped");
 }
 
-#if defined(LIBFPV_KAMIKAZE)
 // Points the camera from `from` at `at`, level (no roll).
 void aim_camera(const float from[3], const float at[3], float fov) {
     float f[3] = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
@@ -546,7 +586,6 @@ void clear_ending() {
     g_ending = Ending{};
     g_signal_lost = false;
 }
-#endif
 
 // R, or the ending's "respawn": repaired, at the launch point. After the
 // pilot view (F), where Tommy may have walked or driven off, in front of him
@@ -562,9 +601,28 @@ void respawn_drone() {
     fpv.fpv_drone_repair(g_drone);
     fpv.fpv_drone_reset(g_drone, g_spawn_pos, g_spawn_rot);
     standin::after_respawn(g_spawn_pos);
-#if defined(LIBFPV_KAMIKAZE)
     clear_ending();
-#endif
+}
+
+void to_pilot();
+void back_to_drone();
+
+// A libfpv replay starts or ends (libfpv docs/INTEGRATION.md "Replays"). The
+// world is held still while it plays, so the flight goes on from where it
+// was; the drone's view comes up, and the pilot view comes back after it if
+// that is where it started.
+void replay_changed(bool on) {
+    g_replay = on;
+    vc::hold_world(on);
+    if (on) {
+        g_replay_from_pilot = g_pilot_view;
+        Log("replay: started%s", g_pilot_view ? " in the pilot view: the drone's view" : "");
+        if (g_pilot_view) back_to_drone();
+    } else {
+        Log("replay: over%s", g_replay_from_pilot ? ", back to the pilot view" : "");
+        if (g_replay_from_pilot && !g_pilot_view && !ending_on()) to_pilot();
+        g_replay_from_pilot = false;
+    }
 }
 
 // One libfpv step, from the camera hook, so the camera it produces is the one
@@ -584,25 +642,42 @@ void step() {
         if (reported++ < 5) Log("fpv_drone_tick: %s", fpv.fpv_result_string(r));
         return;
     }
+    bool replay = (frame.flags & FPV_DRONE_REPLAY) != 0;
     // Until libfpv's sim thread has stepped the new drone, the frame shows a
     // stale snapshot (the world origin, or the last drone): the camera would
     // jump there. libfpv's clock is not reset per drone, so wait until it
-    // moved 50 ms past its first reading.
-    if (g_first_sim_time < 0) g_first_sim_time = frame.sim_time;
-    if (frame.sim_time < g_first_sim_time + 0.05) return;
+    // moved 50 ms past its first reading. Live frames only: a replay's clock
+    // is its recording's, older than this launch, and its frames all count.
+    if (!replay) {
+        if (g_first_sim_time < 0) g_first_sim_time = frame.sim_time;
+        if (frame.sim_time < g_first_sim_time + 0.05) return;
+    }
     g_frame = frame;
     g_have_frame = true;
-    if (!g_pilot_view && !g_in_cutscene) standin::update(frame.position);
+    if (replay != g_replay) replay_changed(replay);
+    bool waiting = (frame.flags & FPV_DRONE_WAITING_FOR_GROUND) != 0;
+    if (waiting != g_waiting_for_ground) {
+        // libfpv holds the drone until a ray down finds the ground (after
+        // the overlay's Respawn or a replay); the collision loads around
+        // the drone's position meanwhile (drone_position).
+        g_waiting_for_ground = waiting;
+        Log(waiting ? "drone held: waiting for the ground at %.2f %.2f %.2f to load" : "drone: ground found at %.2f %.2f %.2f",
+            frame.position[0], frame.position[1], frame.position[2]);
+    }
+    // A replay's frames are pictures, not the flight: Tommy doesn't stand in
+    // for a recording, and it hurts no one. Standing in, he stays held at the
+    // live drone meanwhile (frozen, so he can't fall where the replay let
+    // the collision stream out).
+    if (!replay) std::copy(frame.position, frame.position + 3, g_live_pos);
+    if (!g_pilot_view && !g_in_cutscene) standin::update(g_live_pos);
     update_pose(frame);
     update_home();
     update_pilot_position();
-#if defined(LIBFPV_KAMIKAZE)
     fpv_detonation d;
     while (kamikaze::poll(&d)) {
         kamikaze::explode(d);
         if (!g_ending.on) begin_ending(d);
     }
-#endif
     if (!ending_on()) g_osd_visible = !g_pilot_view && g_view == View::Fpv;
     if (!ending_cutscene() && !g_pilot_view)
         apply_camera(g_view == View::Fpv ? frame.camera : g_view == View::Chase ? frame.chase_camera : frame.los_camera,
@@ -615,9 +690,11 @@ void step() {
             im.position[1], im.position[2], im.normal[0], im.normal[1], im.normal[2], im.speed, im.impulse,
             int(im.motor_index), im.object_id);
     }
-    effects::on_frame(frame);
-    damage::update(g_drone, frame, dt);
-    sfx::on_frame(frame);
+    if (!replay) {
+        effects::on_frame(frame);
+        damage::update(g_drone, frame, dt);
+    }
+    sfx::on_frame(frame);  // a recorded impact still makes its sound
 
     // Sparse trace for debugging the axes and the camera mapping.
     static float log_timer = 0;
@@ -689,7 +766,7 @@ void to_pilot() {
     audio::set_static(false);
     input::release_flight_keys();
     fpv.fpv_set_view(FPV_VIEW_PILOT);
-    update_listener();
+    update_listeners();
     // Tommy's controls come back once F is up (tick)
     sfx::play(vc::kSoundBack);
     Log("pilot view: back to Tommy, the drone left at %.2f %.2f %.2f%s", g_frame.position[0], g_frame.position[1],
@@ -700,15 +777,12 @@ void to_pilot() {
 // kamikaze blast's view still going on shows as the goggles' lost signal.
 void back_to_drone() {
     g_pilot_view = false;
-    fpv.fpv_audio_set_listener(nullptr, nullptr);
-#if defined(LIBFPV_KAMIKAZE)
     if (g_ending.on && g_ending.shown) {
         g_ending.cutscene = false;
         g_view = View::Fpv;
         audio::set_static(true);
         g_osd_visible = g_signal_lost = true;
     }
-#endif
     hold_player(true);
     fpv.fpv_set_view(libfpv_view());
     sfx::play(vc::kSoundSelect);
@@ -775,12 +849,12 @@ void rotate(const float q[4], const float v[3], float out[3]) {
 }  // namespace
 
 bool model_pose(ModelPose *out) {
-#if defined(LIBFPV_KAMIKAZE)
     if (g_have_frame && (g_frame.flags & FPV_DRONE_DETONATED)) return false;  // nothing left to draw
-#endif
     if (!g_drone || !g_have_frame) return false;
-    // The pilot view shows the drone through the game's own camera.
-    if (!g_pilot_view && (!g_shot.on || (g_view == View::Fpv && !ending_cutscene()))) return false;
+    // The pilot view shows the drone through the game's own camera, and a
+    // replay's free camera flies around it.
+    bool free_camera = g_frame.camera_kind == FPV_CAMERA_FREE;
+    if (!g_pilot_view && (!g_shot.on || (g_view == View::Fpv && !ending_cutscene() && !free_camera))) return false;
     const fpv_frame &f = g_frame;
     // libfpv rotations map the host's right/up/forward (east, up, north) to world axes.
     static const float kRight[3] = {1, 0, 0}, kUp[3] = {0, 0, 1}, kForward[3] = {0, 1, 0};
@@ -930,7 +1004,6 @@ void tick() {
     if (pilot_key && !g_pilot_view) to_pilot();
     else if (camera_key && !g_pilot_view) cycle_view();
     if (reset_key) respawn();
-#if defined(LIBFPV_KAMIKAZE)
     if (g_ending.on && !move && g_ending.timed && int32_t(*api.TimeInMilliseconds - g_ending.end_ms) >= 0) {
         Log("kamikaze: ending over, %s", then_name(g_ending.then));
         if (g_ending.then == FPV_KAMIKAZE_THEN_RECALL) {
@@ -941,14 +1014,16 @@ void tick() {
         respawn_drone();
     }
     if (g_ending.on && move) Log("kamikaze: ending cut short: Move Tommy here");
-#endif
     // Scripts may have cleared the pad's state (cutscenes, missions). In the
     // pilot view Tommy is the player's, but not while F is still down (the
     // game would take it as "get in a car") or he types in the overlay.
     if (g_pilot_key_down && !input::is_down(GLFW_KEY_F)) g_pilot_key_down = false;
     hold_player(!g_pilot_view || g_pilot_key_down || input::overlay_has_input());
-    if (g_pilot_view) update_listener();
-    update_ear();
+    update_listeners();
+    if (move && g_have_frame && (g_frame.flags & FPV_DRONE_REPLAY)) {  // the drone there is a recording
+        sfx::play(vc::kSoundError);
+        move = false;
+    }
     if (move && g_have_frame) move_here();
 }
 

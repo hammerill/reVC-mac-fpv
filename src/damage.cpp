@@ -253,10 +253,7 @@ void shot(vc::CEntity *owner, const vc::CVector &from, const vc::CVector &to) {
         Log("damage: bullet from %s (%.0f m) through the body, %.2f m from the centre", who, distance(a, g_centre),
             miss);
         // The warhead is on the body: it goes off, armed or not. Without one, the drone falls.
-        bool blown = false;
-#if defined(LIBFPV_KAMIKAZE)
-        blown = fpvapi::kamikaze() && fpv.fpv_kamikaze_detonate(g_drone, 1) == FPV_OK;
-#endif
+        bool blown = fpvapi::kamikaze() && fpv.fpv_kamikaze_detonate(g_drone, 1) == FPV_OK;
         if (!blown) hurt(-1, kBlast);
         return;
     }

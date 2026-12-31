@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(revc_fpv VERSION 0.1.0 LANGUAGES C CXX)
+project(revc_fpv LANGUAGES C CXX)
 
 # Two games: the macOS version of GTA Vice City (reVC, arm64), and the PC
 # version (gta-vc.exe 1.0, 32-bit Windows), cross-compiled from Linux with:
@@ -23,17 +23,21 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(LIBFPV_DIR "$ENV{HOME}/Projects/libfpv" CACHE PATH "libfpv source checkout (for its headers)")
-# Kamikaze: local development builds only. libfpv.h lays fpv_frame out
-# differently with LIBFPV_KAMIKAZE (12 radio channels instead of 10), so the
-# plugin must be built for the kind of libfpv it loads (libfpv
-# docs/INTEGRATION.md "Build the game for the same kind of libfpv"); the plugin
-# refuses the other kind (src/fpvapi.cpp). On a kamikaze dev machine
-# (LIBFPV_KAMIKAZE_DEV=1 or true, libfpv CLAUDE.md) it defaults to ON.
+# Kamikaze: every libfpv (1.13.0 on) has the feature, hidden and off unless
+# the game passes FPV_INIT_KAMIKAZE (libfpv docs/INTEGRATION.md "Kamikaze").
+# This option only decides whether the mod asks for it: off by default and in
+# CI/release builds, on for local builds on a kamikaze dev machine
+# (LIBFPV_KAMIKAZE_DEV=1 or true, libfpv AGENTS.md). The same libfpv serves both.
 set(_kamikaze_default OFF)
 if("$ENV{LIBFPV_KAMIKAZE_DEV}" STREQUAL "1" OR "$ENV{LIBFPV_KAMIKAZE_DEV}" STREQUAL "true")
   set(_kamikaze_default ON)
 endif()
-option(REVC_FPV_KAMIKAZE "Local development builds only: libfpv's warhead (needs a libfpv built with it)" ${_kamikaze_default})
+option(REVC_FPV_KAMIKAZE "Local development builds only: ask libfpv for its warhead (FPV_INIT_KAMIKAZE)" ${_kamikaze_default})
+if(REVC_FPV_KAMIKAZE)
+  set(_kamikaze_define REVC_FPV_KAMIKAZE=1)
+else()
+  set(_kamikaze_define REVC_FPV_KAMIKAZE=0)
+endif()
 if(NOT EXISTS "${LIBFPV_DIR}/include/libfpv.h")
   message(FATAL_ERROR "libfpv.h not found in ${LIBFPV_DIR}/include. Pass -DLIBFPV_DIR=/path/to/libfpv.")
 endif()
@@ -47,6 +51,7 @@ set(REVC_FPV_SHARED_SOURCES
   src/effects.cpp
   src/fpvapi.cpp
   src/input.cpp
+  src/kamikaze.cpp
   src/model.cpp
   src/pilot.cpp
   src/sfx.cpp
@@ -55,15 +60,13 @@ set(REVC_FPV_SHARED_SOURCES
   src/view.cpp
   src/wind.cpp
   src/world.cpp)
-if(REVC_FPV_KAMIKAZE)
-  list(APPEND REVC_FPV_SHARED_SOURCES src/kamikaze.cpp)
-endif()
 
-# The mod's version and commit for libfpv's F8 > About tab (and the Windows
-# binaries' version info), regenerated on every build (cmake/build_info.cmake).
+# The mod's CI build number and commit for libfpv's F8 > About tab (and the
+# Windows binaries' version info), regenerated on every build
+# (cmake/build_info.cmake). The mod has no semantic version of its own.
 set(REVC_FPV_BUILD_INFO "${CMAKE_BINARY_DIR}/generated/build_info.h")
 add_custom_target(revc_fpv_build_info
-  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${REVC_FPV_BUILD_INFO} -DVERSION=${PROJECT_VERSION}
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${REVC_FPV_BUILD_INFO}
           -P ${CMAKE_SOURCE_DIR}/cmake/build_info.cmake
   BYPRODUCTS ${REVC_FPV_BUILD_INFO}
   VERBATIM)
@@ -103,9 +106,6 @@ if(APPLE)
     src/mac/vc_mac.cpp)
 
   add_dependencies(revc_fpv revc_fpv_build_info)
-  if(REVC_FPV_KAMIKAZE)
-    target_compile_definitions(revc_fpv PRIVATE LIBFPV_KAMIKAZE)
-  endif()
 
   target_include_directories(revc_fpv PRIVATE
     src
@@ -116,7 +116,7 @@ if(APPLE)
     "${glfw_SOURCE_DIR}/include")
   # libfpv.dylib is loaded at runtime (src/fpvapi.cpp); the header only declares.
   target_compile_definitions(revc_fpv PRIVATE
-    REVC_FPV_VERSION="${PROJECT_VERSION}"
+    ${_kamikaze_define}
     GL_SILENCE_DEPRECATION
     GLFW_INCLUDE_NONE)
   target_compile_options(revc_fpv PRIVATE -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter)
@@ -171,10 +171,7 @@ if(WIN32)
       "${LIBFPV_DIR}/include"
       "${LIBFPV_DIR}/docs/renderers")
     # libfpv.dll is loaded at runtime (src/fpvapi.cpp); the header only declares.
-    target_compile_definitions(${target} PRIVATE LIBFPV_STATIC REVC_FPV_VERSION="${PROJECT_VERSION}")
-    if(REVC_FPV_KAMIKAZE)
-      target_compile_definitions(${target} PRIVATE LIBFPV_KAMIKAZE)
-    endif()
+    target_compile_definitions(${target} PRIVATE LIBFPV_STATIC ${_kamikaze_define})
     target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -Wno-unused-parameter>)
     target_link_options(${target} PRIVATE -static)
   endforeach()

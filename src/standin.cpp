@@ -25,7 +25,7 @@ vc::CVector g_home{};     // Tommy's spot
 int g_home_area = 0;      // CGame::currArea there (an interior, or 0 for the city)
 vc::CVector g_drone{};    // latest drone position
 vc::CVector g_placed{};   // where Tommy was last re-filed
-bool g_had_collision = true, g_was_visible = true;
+bool g_had_collision = true, g_was_visible = true, g_was_in_air = false;
 vc::CVector g_aim_offset{};  // his spine from his root, measured every step
 vc::CVector g_respawn{};
 int g_respawn_frames = 0;    // waiting for the respawned drone
@@ -35,7 +35,16 @@ float dist(const vc::CVector &a, const vc::CVector &b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+// Mission markers (and save points, the clothes pickups, the pay phones) are
+// for Tommy, not the quad: every script that starts a mission first asks
+// CAN_PLAYER_START_MISSION, which is no while he is "in the air". The doors
+// of interiors don't ask, so they still open. During a mission the bit stays
+// as it was: "stop here" objectives read it too, and he may do them as the
+// drone.
+void bar_missions(vc::CEntity *tommy) { vc::set_ped_in_air(tommy, !api.IsPlayerOnAMission() || g_was_in_air); }
+
 void place(vc::CEntity *tommy) {
+    bar_missions(tommy);
     // Every step: the game makes the player visible again on its own.
     vc::set_flag(tommy, vc::kUsesCollision, false);
     vc::set_flag(tommy, vc::kVisible, false);
@@ -70,6 +79,7 @@ void begin() {
     }
     g_had_collision = vc::flag(tommy, vc::kUsesCollision);
     g_was_visible = vc::flag(tommy, vc::kVisible);
+    g_was_in_air = vc::ped_in_air(tommy);
     g_mode = Mode::Body;
     g_placed = {1e9f, 0, 0};
     g_aim_offset = {0, 0, 0};
@@ -143,6 +153,7 @@ void end(bool go_home) {
     if (mode != Mode::Body || !tommy) return;
     vc::set_flag(tommy, vc::kUsesCollision, g_had_collision);
     vc::set_flag(tommy, vc::kVisible, g_was_visible);
+    vc::set_ped_in_air(tommy, g_was_in_air);
     if (!go_home) {
         Log("standin: over, Tommy stays at the drone (area %d)", *api.currArea);
         return;

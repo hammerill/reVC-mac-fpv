@@ -360,3 +360,77 @@ coords. Old flights stay in recordings/libfpv-for-Grand-Theft-Auto-Vice-City
   shown as the About tab's name, host_name under it as "Short name").
   host_title = "libfpv for Grand Theft Auto: Vice City" on both platforms.
   Needs a libfpv with host_title (CI builds libfpv main: libfpv first).
+
+## libfpv 1.15.1 integration update (2026-12-31)
+The last release (build 11, 2026-12-16) was built against libfpv 059e817
+(1.9.1). Brought up to libfpv 1.15.1's libfpv.h and INTEGRATION.md:
+- Kamikaze is runtime now (libfpv 1.13.0): one libfpv for every game, the
+  feature off unless FPV_INIT_KAMIKAZE. REVC_FPV_KAMIKAZE only decides
+  whether the mod asks for it (default ON with LIBFPV_KAMIKAZE_DEV, OFF in
+  CI); kamikaze.cpp is always built, the kamikaze exports are optional (an
+  older libfpv flies without). Gone: LIBFPV_KAMIKAZE, the "other kind of
+  libfpv" refusal, build/mac-kamikaze. fpv_kamikaze_poll_detonation ->
+  fpv_kamikaze_next_detonation. fpv_frame.channels is always 10.
+- HD OSD: the D3D9 renderer asks for FPV_TEXTURE_OSD_FONT_HD once, has a 4th
+  texture slot, draws id 2 nearest and the rest linear. The Mac uses
+  fpv_render_gl3.h, which asks by itself. The link-warning line is one more
+  draw list: both renderers draw every list.
+- Ear: libfpv's listener every frame. Pilot view: the game camera. FPV and
+  chase: Tommy's head (feet + 1.6 m) at his spot, facing his body or his
+  vehicle, level (a cutscene flight: the scene pilot facing where the camera
+  looked). The game's own listener (ear.cpp) goes there too when
+  FPV_DRONE_HEARD_FROM_PILOT, no longer at los_camera; cleared in LOS.
+- libfpv replays (F8 > Replay) never worked past the first launch: the
+  "skip until sim_time is 50 ms past the launch" filter dropped them. Now:
+  the filter is live-only; replay frames run no game logic (no knocks, car
+  damage, prop damage, stand-in), impacts keep their sound; the world is
+  held (CTimer::ms_fTimeScale 0: a hundredth of a step per frame; Windows
+  address 0x97F264, not checked in game, range-checked before use); a
+  replay started in the F view switches to the drone's view and back at the
+  end; Y is refused on a replay frame; the free camera shows the drone;
+  Tommy standing in stays held at the live drone. Not done: mouse look for
+  the free camera (W A S D work), the ghost drone.
+- FPV_DRONE_WAITING_FOR_GROUND: logged; collision already streams at
+  frame.position (drone_position), and Tommy's spot is the second point.
+- host_build: "build-<n> (commit)" from CI's REVC_FPV_BUILD_NUMBER, "dev
+  (commit)" locally; no semantic version anywhere (project VERSION gone);
+  FILEVERSION n,0,0,0.
+- Scripts at the root: build.sh (builds libfpv --target fpv and the mod,
+  refuses a libfpv build that isn't the checkout's version, split or dev
+  runtime; check_libfpv on the Mac), deploy.sh / deploy-win.sh (build, copy,
+  cmp; Windows moves held files to <game>/libfpv-old/, outside modloader),
+  package.sh (release ZIPs as CI, kamikaze off, build/release). install.sh
+  re-signs only an unsigned dylib, so the installed file is the built one.
+- Texts: "a radio", not "your own radio".
+- N/A here: mirrors/reflections (reVC has none), TAA, FPV_MATERIAL_CARRIES,
+  split-build runtime dialog (whole builds on both platforms).
+
+## Mission markers ignore the drone (2026-12-31)
+User: a quad with the stand-in on starts a mission by being near its marker;
+markers must be unreachable for it.
+- The autotest in the "Rub Out" save had done it: the drone came down in the
+  marker at -378.3 -579.8 24.5 (mansion) and the "cutscene started, drone
+  recalled" at 14.5 s was that mission starting.
+- main.scm: markers and interior doors are both LOCATE_PLAYER_* on the ped's
+  position, but every on-foot mission start also asks CAN_PLAYER_START_MISSION
+  (IsPedInControl || PED_DRIVING), the stadium's included; the launches
+  without it need Tommy in a vehicle, and then he doesn't go along
+  (standin's Queries mode). No door asks it.
+- Fix (standin.cpp bar_missions): CPed::bIsInTheAir (flags bit 11: macOS
+  +0x188, Windows +0x14C) set on Tommy every step he stands in, put back when
+  it ends. Only while CTheScripts::IsPlayerOnAMission() is false (Windows
+  0x44FE30, plugin-sdk): "stopped" objectives read the bit too. Clothes
+  pickups ask the same question, so they wait for Tommy as well.
+- Verified on the Mac: same save and flight, landed in the marker, nothing
+  started, autotest done; Tommy himself put in the marker: mission started.
+- autotest.txt "replay" (new): plays the last flight in FPV, chase, LOS and
+  the free camera. Verified: started from the pilot view and back to it, world
+  held (game clock +10 ms in 7 s), Y refused, live drone where it was.
+- HD OSD verified (freestyler-hd-5): HD font, 16:9.
+- CTimer::ms_fTimeScale 0x97F264 matches plugin-sdk. Windows still not
+  compiled or run.
+- Seen, not changed: dark shards in LOS (probably Tommy's head around the
+  camera at his eyes); in chase, a drone against a ceiling isn't drawn
+  (libfpv pulls the camera to 5 cm, the near plane is 20 cm).
+- keys.txt menus: check the screen before each choice; a blind sequence
+  ended in Delete Game (nothing deleted).
